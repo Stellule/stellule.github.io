@@ -254,6 +254,126 @@ int main() {
 <li>[ ] 为什么树形目录检索要"从根目录逐级"或"从当前目录"？（相对路径 vs 绝对路径）</li>
 <li>[ ] 成组链接法中分配和回收空闲块的具体操作顺序？</li>
 </ul>
+
+<h2>考点扩充（2026/12 增补）</h2>
+<h3>1. 磁盘访问时间三部分</h3>
+<p>访问时间 = <strong>寻道时间 + 旋转延迟 + 传输时间</strong></p>
+<blockquote><p>7200 RPM 硬盘：转一圈 60000ms ÷ 7200 ≈ 8.33ms，<strong>平均旋转延迟 = 半圈 ≈ 4.17ms</strong></p></blockquote>
+<h3>2. 磁盘调度算法对比 + 例题</h3>
+<blockquote><p>磁道 0–199，磁头当前在 50，等待队列：45, 120, 10, 90, 160, 35</p></blockquote>
+<table>
+<thead>
+<tr>
+<th>算法</th>
+<th>移动顺序</th>
+<th>总移动道数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FCFS</td>
+<td>50→45→120→10→90→160→35</td>
+<td><strong>465</strong></td>
+</tr>
+<tr>
+<td>SSTF 最短寻道优先</td>
+<td>50→45→35→10→90→120→160</td>
+<td><strong>190</strong></td>
+</tr>
+<tr>
+<td>SCAN 电梯（向大扫到端点 199 再回头）</td>
+<td>50→90→120→160→199→35→10</td>
+<td><strong>338</strong></td>
+</tr>
+<tr>
+<td>LOOK（向大扫到最大请求 160 就回头）</td>
+<td>50→90→120→160→35→10</td>
+<td><strong>260</strong></td>
+</tr>
+<tr>
+<td>C-SCAN（到端点 199 后快速回到 0，再向大扫）</td>
+<td>50→90→120→160→199→0→10→35→45</td>
+<td><strong>393</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>易错点：</strong></p>
+<ul>
+<li>SSTF 平均性能好，但<strong>边缘磁道可能饥饿</strong>；</li>
+<li>总道数只算移动距离，与"服务了几个请求"无关；</li>
+<li>有的题目规定"扫到最后一个请求就回头"（那其实是 <strong>LOOK</strong>），看清题干约定再算；</li>
+<li>C-SCAN 的回程（199→0）不算服务，但<strong>算移动距离</strong>（除非题目注明"返回不计"）。</li>
+</ul>
+<h3>3. FCB 与索引结点"瘦身"</h3>
+<ul>
+<li>FCB 很大（文件名 + 物理地址 + 各项属性），目录文件因此臃肿，检索目录要反复读盘；</li>
+<li>UNIX 把目录项瘦身为"<strong>文件名 + inode 号</strong>"：检索目录时只需比较文件名，读盘次数大减；</li>
+<li>其余元数据（类型、权限、链接计数、大小、时间戳、物理块指针）全部放进 inode；</li>
+<li>UNIX 混合索引中 <strong>12 个直接地址</strong>让小文件一次寻址就能拿到数据。</li>
+</ul>
+<h3>4. 绝对路径 vs 相对路径（目录检索）</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>绝对路径</th>
+<th>相对路径</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>起点</td>
+<td>根目录 <code>/</code></td>
+<td>当前目录</td>
+</tr>
+<tr>
+<td>例</td>
+<td>/usr/local/bin/gcc</td>
+<td>./bin/gcc</td>
+</tr>
+<tr>
+<td>检索开销</td>
+<td>从根逐级查</td>
+<td>从当前目录逐级查（更快）</td>
+</tr>
+</tbody>
+</table>
+<p>每个进程的进程控制块中记录"当前目录"，<code>cd</code> 命令的本质就是修改这个字段。</p>
+<h3>5. 成组链接法：分配与回收（UNIX 专用）</h3>
+<ul>
+<li>超级块维护：空闲盘块号栈（含栈中块数 n）+ 指向下一组的指针；</li>
+<li><strong>分配</strong>：栈顶块号出栈分给申请者；若栈里只剩"下一组指针块"，先把它内容读入超级块，再把这一块本身分配出去；</li>
+<li><strong>回收</strong>：栈未满 → 块号直接入栈；栈满 → 把栈里 100 个块号写入<strong>这个新回收的块</strong>（它成为新的一组首块），超级块栈重置为只存这一块。</li>
+</ul>
+<h3>6. 文件保护三方式对比</h3>
+<table>
+<thead>
+<tr>
+<th>方式</th>
+<th>原理</th>
+<th>优缺点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>口令</td>
+<td>文件附口令，访问时核对</td>
+<td>开销小；口令泄露即失效</td>
+</tr>
+<tr>
+<td>加密</td>
+<td>存储时加密，读取时解密</td>
+<td>保密性强；加解密耗时</td>
+</tr>
+<tr>
+<td>访问控制表 ACL</td>
+<td>每个文件一张"用户 - 权限(rwx)"表</td>
+<td>细粒度、灵活；表长难管理</td>
+</tr>
+</tbody>
+</table>
+<h3>7. 系统调用五大类别</h3>
+<p>进程控制（fork / exec / exit）、文件操作（open / read / write / close）、设备管理（申请 / 释放设备）、信息维护（getpid / 时间设置）、进程通信（pipe / signal）。</p>
 </body>
 </html>
 <script>

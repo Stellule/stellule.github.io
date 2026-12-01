@@ -229,7 +229,7 @@ flowchart LR
     D --> E[恢复现场]
     E --> F[返回被中断进程]
 </pre>
-<h3>缓冲区为什么能提速？（易考简答）</h3>
+<h3>缓冲区为什么能提速？</h3>
 <ul>
 <li>缓和 CPU 与 I/O 设备速度不匹配的矛盾；</li>
 <li>减少对 CPU 的中断频率，放宽中断响应时间限制；</li>
@@ -241,6 +241,166 @@ flowchart LR
 <ul>
 <li>[ ] Clock 算法里访问位和修改位组成 4 种情况，优先淘汰哪类？（(0,0)→(0,1)）</li>
 <li>[ ] SPOOLing 如何把独占设备改造成共享设备？（用磁盘上的输入/输出井模拟）</li>
+</ul>
+
+<h2>考点扩充（2026/12 增补）</h2>
+<h3>1. 动态分区分配：首次 / 最佳 / 最坏适应例题</h3>
+<blockquote><p>空闲分区（按始址序）：100KB（始址 20）、500KB（始址 150）、300KB（始址 700）</p></blockquote>
+<blockquote><p>申请序列：210KB → 60KB → 250KB</p></blockquote>
+<table>
+<thead>
+<tr>
+<th>算法</th>
+<th>210KB 落入</th>
+<th>60KB 落入</th>
+<th>250KB 落入</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>首次适应（按地址找第一个够用的）</td>
+<td>500KB 块 → 剩 290</td>
+<td>100KB 块 → 剩 40</td>
+<td>290 剩余 → 剩 40</td>
+</tr>
+<tr>
+<td>最佳适应（找最小的够用块）</td>
+<td>300KB 块 → 剩 90</td>
+<td>90 剩余 → 剩 30</td>
+<td>500KB 块 → 剩 250</td>
+</tr>
+<tr>
+<td>最坏适应（找最大的块）</td>
+<td>500KB 块 → 剩 290</td>
+<td>290 剩余 → 剩 230</td>
+<td>300KB 块 → 剩 50</td>
+</tr>
+</tbody>
+</table>
+<p><strong>易错点：</strong></p>
+<ul>
+<li>"最佳"名字好听，但每次留下<strong>最小的碎片</strong>，碎片总数反而最多；</li>
+<li>题目给的空闲分区通常<strong>无序</strong>，最佳 / 最坏适应都要<strong>先排序再挑</strong>；</li>
+<li>动态重定位分区的碎片要靠<strong>紧凑（拼接）</strong>解决，代价是大量内存搬移。</li>
+</ul>
+<h3>2. 带快表的有效访问时间（EAT）计算</h3>
+<blockquote><p>访存一次 100ns，查一次 TLB 20ns，TLB 命中率 90%</p></blockquote>
+<ul>
+<li>命中：20 + 100 = 120ns</li>
+<li>未命中：20 + 100（查页表）+ 100（取数据）= 220ns</li>
+<li>EAT = 0.9 × 120 + 0.1 × 220 = <strong>130ns</strong></li>
+</ul>
+<p><strong>易错点：</strong></p>
+<ul>
+<li>命中也要先花时间查 TLB，别只算 100ns；</li>
+<li>未命中是"查 TLB + 查页表 + 取数"<strong>三步</strong>，最容易漏掉第一步的 20ns；</li>
+<li>命中率提高到 100%，EAT = 120ns，这是下限。</li>
+</ul>
+<h3>3. 页面置换手算例题（FIFO 与 Belady 异常）</h3>
+<blockquote><p>访问序列：1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5</p></blockquote>
+<p><strong>FIFO，3 个页框（逐步表，★ = 该步缺页调入）：</strong></p>
+<table>
+<thead>
+<tr>
+<th>步</th>
+<th>1</th>
+<th>2</th>
+<th>3</th>
+<th>4</th>
+<th>5</th>
+<th>6</th>
+<th>7</th>
+<th>8</th>
+<th>9</th>
+<th>10</th>
+<th>11</th>
+<th>12</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>访问</td>
+<td>1</td>
+<td>2</td>
+<td>3</td>
+<td>4</td>
+<td>1</td>
+<td>2</td>
+<td>5</td>
+<td>1</td>
+<td>2</td>
+<td>3</td>
+<td>4</td>
+<td>5</td>
+</tr>
+<tr>
+<td>框1</td>
+<td>1★</td>
+<td>1</td>
+<td>1</td>
+<td>4★</td>
+<td>4</td>
+<td>4</td>
+<td>5★</td>
+<td>5</td>
+<td>5</td>
+<td>5</td>
+<td>5</td>
+<td>5</td>
+</tr>
+<tr>
+<td>框2</td>
+<td>-</td>
+<td>2★</td>
+<td>2</td>
+<td>2</td>
+<td>1★</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+<td>1</td>
+<td>3★</td>
+<td>3</td>
+<td>3</td>
+</tr>
+<tr>
+<td>框3</td>
+<td>-</td>
+<td>-</td>
+<td>3★</td>
+<td>3</td>
+<td>3</td>
+<td>2★</td>
+<td>2</td>
+<td>2</td>
+<td>2</td>
+<td>2</td>
+<td>4★</td>
+<td>4</td>
+</tr>
+</tbody>
+</table>
+<p>缺页 <strong>9 次</strong>。换 <strong>4 个页框</strong>对同一序列做 FIFO → 缺页 <strong>10 次</strong>：页框变多，缺页反而变多，这就是 <strong>Belady 异常</strong>（FIFO 独有；LRU 和 OPT 没有此异常）。</p>
+<p><strong>同一序列、3 页框下：</strong> LRU = 10 次，OPT = 7 次。</p>
+<p>手算要领：</p>
+<ul>
+<li>FIFO 看"<strong>谁最早进来</strong>"（队列顺序），与访问无关；</li>
+<li>LRU 往<strong>回</strong>看，淘汰"最近最久未被访问"的页；</li>
+<li>OPT 往<strong>前</strong>看，淘汰"未来最迟才被用到"的页。</li>
+</ul>
+<h3>4. 两级页表：为什么拆、地址怎么拆</h3>
+<p><strong>为什么需要两级页表？</strong> 32 位系统、页面 4KB、页表项 4B → 单级页表要 2^20 项 = 4MB，而且<strong>必须占一段连续内存</strong>。两级页表让页表本身离散存放、按需调入。</p>
+<p><strong>地址拆分（10 + 10 + 12）例题：</strong></p>
+<blockquote><p>逻辑地址 0x00403004 = 二进制 0000000001 0000000011 000000000100</p></blockquote>
+<blockquote><p>一级页号 = 1，二级页号 = 3，页内偏移 = 4</p></blockquote>
+<blockquote><p>查页目录[1] 得到二级页表位置 → 查二级页表[3] 得到物理块号 b → 物理地址 = b × 4096 + 4</p></blockquote>
+<p><strong>易错点：</strong> 两级页表查一次数据要 <strong>3 次访存</strong>（页目录 + 二级页表 + 取数），必须靠 TLB 把代价压回来——这也是快表存在的意义。</p>
+<h3>5. 缓冲区计算例题</h3>
+<blockquote><p>输入一块数据时间 T = 100μs，传送到用户区 M = 20μs，CPU 处理一块 C = 50μs</p></blockquote>
+<ul>
+<li>单缓冲：每块耗时 ≈ max(C, T) + M = max(50, 100) + 20 = <strong>120μs</strong></li>
+<li>双缓冲：每块耗时 ≈ max(C + M, T) = max(70, 100) = <strong>100μs</strong></li>
+<li>记忆：单缓冲"输入与处理取大者，最后必加传送"；双缓冲让"传送"与"下一块输入"重叠，直接取 max。</li>
 </ul>
 </body>
 </html>
