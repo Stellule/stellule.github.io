@@ -12,6 +12,7 @@
   h1 { border-bottom: 3px solid #1a73e8; padding-bottom: 8px; color: #1a3a6b; }
   h2 { border-left: 5px solid #1a73e8; padding-left: 10px; margin-top: 36px; color: #1a3a6b; }
   h3 { color: #2c5aa0; }
+  h4 { color: #2c5aa0; }
   table { border-collapse: collapse; width: 100%; margin: 12px 0; }
   th, td { border: 1px solid #d0d7de; padding: 8px 12px; text-align: left; }
   th { background: #f0f6ff; }
@@ -26,55 +27,196 @@
   .mermaid svg { max-width: 100%; }
   .back { margin-bottom: 20px; }
   .back a { color: #1a73e8; text-decoration: none; }
+  input[type=checkbox] { margin-right: 6px; }
 </style>
 </head>
 <body>
 <div class="back"><a href="index.html">← 返回目录</a></div>
-<h1>目标03 学习笔记：OS Kernel 文件系统管理与操作系统接口</h1>
-<blockquote>
-<p>对应教材：汤子瀛《计算机操作系统》第七章 文件管理、第九章 操作系统接口<br />
-日期：2026/11 ｜ 数据科学2401 ｜ 杨显坤 202423030104</p>
-</blockquote>
+<h1>目标 O3：深入理解 OS kernel 文件系统管理与操作系统接口</h1>
+<blockquote><p>课程：2026 fall · 数据科学2401 · 操作系统</p></blockquote>
+<blockquote><p>对应目标：O3 —— 深入理解 OS kernel 文件系统管理和操作系统接口</p></blockquote>
+<blockquote><p>教材：汤子瀛《计算机操作系统》第七章（文件管理）、第九章（操作系统接口）</p></blockquote>
+<blockquote><p>说明：本文以教材理论为主线，用 Linux / ext4 的实现作对照，把"文件怎么存、怎么找、怎么保护，用户怎么用它"这条线串起来。</p></blockquote>
 <hr />
-<h2>一、本章思维导图</h2>
+<h2>0. 本篇导航</h2>
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>内容</th>
+<th>回答的问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>原理</td>
+<td>文件与文件系统、逻辑结构、目录</td>
+<td>为什么需要文件和目录</td>
+</tr>
+<tr>
+<td>结构</td>
+<td>FCB、inode、目录项、打开文件表</td>
+<td>内核用什么结构描述一个文件</td>
+</tr>
+<tr>
+<td>实现</td>
+<td>外存组织、空闲空间管理、共享保护、系统调用</td>
+<td>机制具体怎么运转</td>
+</tr>
+<tr>
+<td>验证</td>
+<td>可执行的观察命令与小程序</td>
+<td>结论怎么在真机上看到</td>
+</tr>
+<tr>
+<td>自查</td>
+<td>勾选清单</td>
+<td>我是真懂了还是背下来了</td>
+</tr>
+</tbody>
+</table>
+<h2>0.1 本篇思维导图</h2>
 <pre class="mermaid">
 mindmap
   root((文件系统与OS接口))
-    文件和文件系统
-      文件 = 记录的集合
-      文件系统功能:管理/分配/保护
-      文件逻辑结构
-        顺序文件 索引文件 索引顺序文件
-    文件目录
-      FCB 文件控制块
-      索引节点 inode 瘦身
+    文件与目录
+      文件概念
+      逻辑结构
       目录结构
-        单级 两级 树形 有向无环图DAG
-    文件共享
-      硬链接 基于索引节点
-      软链接 基于路径SymLink
-    文件保护
-      访问权限 rwx
-      口令 加密 访问控制ACL
+      绝对路径与相对路径
+    文件结构
+      FCB文件控制块
+      inode索引结点
+      打开文件表与fd
     外存组织方式
       连续分配
-      链接分配 隐式/显式FAT
+      隐式链接与显式FAT
       索引分配
-      多级索引 混合索引 Unix
+      UNIX混合索引
+    空闲空间管理
+      空闲表与空闲链表
+      位示图
+      成组链接法
     磁盘管理
-      外存空闲空间管理
-        位示图 空闲链表 成组链接法
-      提高磁盘I/O:磁盘高速缓存
-      数据一致性
+      访问时间三部分
+      磁盘调度算法
+    共享与保护
+      硬链接与软链接
+      口令加密与ACL
     操作系统接口
       命令接口
-        联机命令接口-交互式
-        脱机命令接口-批处理
-      程序接口 = 系统调用
-      系统调用的概念/类型/实现
+      系统调用
+      trap陷入与核心态
+    验证与自查
+      stat ln lsof观察
+      strace跟踪系统调用
+      自查清单
 </pre>
 <hr />
-<h2>二、外存组织方式对比（核心考点）</h2>
+<h2>1. 原理层：文件与文件系统</h2>
+<h3>1.1 文件的概念</h3>
+<p><strong>文件 = 一组有意义的信息集合</strong>，是操作系统管理数据的基本单位。它可以是源程序、数据、文档、可执行程序。</p>
+<p>文件的两个基本属性：</p>
+<ul>
+<li><strong>文件名</strong>：用户看到的标识符；</li>
+<li><strong>文件体</strong>：实际的数据内容。</li>
+</ul>
+<h3>1.2 文件系统的功能</h3>
+<p>文件系统负责：</p>
+<ol>
+<li>管理文件的存储空间（分配与回收磁盘块）；</li>
+<li>实现文件的按名存取（文件名 → 物理位置）；</li>
+<li>提供文件的读写操作和保护；</li>
+<li>维护目录，组织文件之间的关系。</li>
+</ol>
+<p>核心目标：<strong>按名存取</strong>——用户只给文件名，系统找到数据在哪。</p>
+<h3>1.3 文件的逻辑结构</h3>
+<table>
+<thead>
+<tr>
+<th>结构</th>
+<th>组织方式</th>
+<th>适用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>顺序文件</td>
+<td>记录按序排列</td>
+<td>批量存取，磁带、日志</td>
+</tr>
+<tr>
+<td>索引文件</td>
+<td>建索引表指向记录</td>
+<td>需要随机访问定长记录</td>
+</tr>
+<tr>
+<td>索引顺序文件</td>
+<td>分组 + 索引</td>
+<td>大文件，折中方案</td>
+</tr>
+</tbody>
+</table>
+<h3>1.4 目录</h3>
+<p>目录本身也是一种文件（目录文件），内容是"文件名 → FCB/inode 号"的映射。</p>
+<table>
+<thead>
+<tr>
+<th>目录结构</th>
+<th>特点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>单级目录</td>
+<td>全部文件在一个目录，命名冲突</td>
+</tr>
+<tr>
+<td>两级目录</td>
+<td>按用户分目录，解决重名</td>
+</tr>
+<tr>
+<td>树形目录</td>
+<td>现代通用，路径唯一，便于分类</td>
+</tr>
+<tr>
+<td>有向无环图 DAG</td>
+<td>允许共享（多个父目录指向同一文件）</td>
+</tr>
+</tbody>
+</table>
+<p><strong>路径</strong>：</p>
+<ul>
+<li>绝对路径：从根目录 <code>/</code> 开始；</li>
+<li>相对路径：从当前目录开始（检索更快）。</li>
+</ul>
+<hr />
+<h2>2. 结构层：内核如何描述一个文件</h2>
+<h3>2.1 文件控制块 FCB</h3>
+<p><strong>FCB</strong> 是文件存在的标志，包含：文件名、物理位置、文件长度、访问权限、建立/修改时间等。</p>
+<p>目录文件就是由一串 FCB 组成的——通过文件名查目录，找到对应 FCB，就知道数据在哪。</p>
+<h3>2.2 索引结点 inode</h3>
+<p>FCB 很大（含文件名），检索目录时要反复读盘比较文件名。优化：<strong>把文件名和文件描述信息分开</strong>——</p>
+<ul>
+<li><strong>目录项</strong>只存"文件名 + inode 号"（很短）；</li>
+<li><strong>inode</strong> 存其余全部元数据（类型、权限、链接计数、大小、时间戳、物理块地址）。</li>
+</ul>
+<p>这样目录文件变小，检索时一盘块能装更多目录项，读盘次数大减。</p>
+<blockquote><p>对照：Linux 的 <code>struct inode</code> 就是教材 inode 的真实落地；目录项在 Linux 里由 <code>dentry</code> 管理，并实现 dcache 加速路径解析。</p></blockquote>
+<h3>2.3 打开文件表</h3>
+<p>打开文件时，系统把该文件的 FCB/inode <strong>复制到内存的打开文件表</strong>，之后读写用文件描述符（fd）索引，不必每次重新检索目录。</p>
+<pre class="mermaid">
+flowchart TD
+    A[用户进程 open 调用] --&gt; B[系统调用陷入内核]
+    B --&gt; C[沿目录检索文件名]
+    C --&gt; D[把该文件的 FCB/inode&lt;br&gt;复制到内存打开文件表]
+    D --&gt; E[返回文件描述符 fd]
+    E --&gt; F[后续 read/write 只用 fd&lt;br&gt;不必再检索目录]
+</pre>
+<p>要点：<strong>"打开文件"是把 FCB/inode 调入内存，不是把文件内容读进内存</strong>——<code>read</code> 时才按地址去磁盘读数据块。</p>
+<hr />
+<h2>3. 实现层：机制如何运转</h2>
+<h3>3.1 外存文件的组织方式</h3>
 <table>
 <thead>
 <tr>
@@ -98,7 +240,7 @@ mindmap
 <td>只能顺序访问，指针占空间</td>
 </tr>
 <tr>
-<td>显式链接 <strong>FAT</strong></td>
+<td>显式链接 FAT</td>
 <td>指针集中存到一张 FAT 表</td>
 <td>查表在内存，支持随机访问</td>
 <td>FAT 表占内存，掉电易失</td>
@@ -106,45 +248,104 @@ mindmap
 <tr>
 <td>索引分配</td>
 <td>每个文件一张索引表</td>
-<td>支持随机+直接访问</td>
+<td>支持随机 + 直接访问</td>
 <td>小文件也需一块存索引表</td>
 </tr>
 <tr>
 <td>混合索引（UNIX）</td>
-<td>直接地址 + 一/二/三级间接地址</td>
+<td>直接地址 + 一/二/三级间接</td>
 <td>兼顾大小文件</td>
 <td>结构复杂</td>
 </tr>
 </tbody>
 </table>
-<p><strong>计算题套路（UNIX 混合索引）：</strong></p>
-<blockquote>
-<p>设块大小 4KB，每块可存 1K 个地址（4B/个）：<br />
-直接地址 10 块 → 最大 40KB<br />
-+ 一级间接 +1K 块，+ 二级间接 +1M 块，+ 三级间接 +1G 块<br />
-最大文件 = (10 + 1K + 1M + 1G) × 4KB</p>
-</blockquote>
-<h3>打开文件的过程（流程图）</h3>
-<pre class="mermaid">
-flowchart TD
-    A[用户进程 open 调用] --> B[系统调用陷入内核]
-    B --> C[沿目录检索文件名]
-    C --> D[把该文件的 FCB/索引节点<br>复制到内存打开文件表]
-    D --> E[返回文件描述符 fd]
-    E --> F[后续 read/write 只用 fd<br>不必再检索目录]
-</pre>
-<p><strong>易错点：</strong> "打开文件"是把 <strong>FCB（索引结点）</strong> 调入内存，而不是把文件内容读进内存；<code>read</code> 时才按索引表去磁盘读数据块。</p>
-<hr />
-<h2>三、文件共享：硬链接 vs 软链接（必考）</h2>
-<pre class="mermaid">
-flowchart LR
-    subgraph 硬链接
-    A1[共享文件] <--count计数--> B1[多个目录项<br>指向同一inode]
-    end
-    subgraph 软链接
-    A2[Link类型的文件<br>存放路径名] --> B2[再查目录找到真身]
-    end
-</pre>
+<p><strong>混合索引计算题：</strong></p>
+<blockquote><p>设块大小 4KB，每块可存 1K 个地址（每个地址 4B）：</p></blockquote>
+<blockquote><p>- 10 个直接地址 → 最大 40KB</p></blockquote>
+<blockquote><p>- + 一级间接 +1K 块 → +4MB</p></blockquote>
+<blockquote><p>- + 二级间接 +1M 块 → +4GB</p></blockquote>
+<blockquote><p>- + 三级间接 +1G 块 → +4TB</p></blockquote>
+<blockquote><p>最大文件 = (10 + 1K + 1M + 1G) × 4KB</p></blockquote>
+<h3>3.2 外存空闲空间管理</h3>
+<table>
+<thead>
+<tr>
+<th>方法</th>
+<th>思想</th>
+<th>适用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>空闲表</td>
+<td>记录 (起始块号, 空闲块数)</td>
+<td>连续分配</td>
+</tr>
+<tr>
+<td>空闲链表</td>
+<td>空闲块/盘区串成链</td>
+<td>简单但效率低</td>
+</tr>
+<tr>
+<td><strong>位示图</strong></td>
+<td>每个盘块对应一个 0/1 位</td>
+<td>最常用</td>
+</tr>
+</tbody>
+</table>
+<p><strong>位示图计算题：</strong></p>
+<blockquote><p>字长 32 位，字号、盘块号均从 0 开始：</p></blockquote>
+<blockquote><p>- 盘块 b 对应：字号 = b ÷ 32，位号 = b mod 32</p></blockquote>
+<blockquote><p>- 反推：盘块号 = 字号 × 32 + 位号</p></blockquote>
+<p>UNIX 采用<strong>成组链接法</strong>：空闲盘块号分组管理，第一组信息放在超级块的空闲盘块号栈里。</p>
+<ul>
+<li>分配：栈顶块号出栈；若栈里只剩"下一组指针块"，先把它内容读入超级块，再把该块分配出去；</li>
+<li>回收：栈未满直接入栈；栈满（100 个）时把栈内容写入新回收块，栈重置为只含这一块。</li>
+</ul>
+<h3>3.3 磁盘调度</h3>
+<p><strong>磁盘访问时间 = 寻道时间 + 旋转延迟 + 传输时间</strong></p>
+<blockquote><p>7200 RPM 硬盘：转一圈 60000ms ÷ 7200 ≈ 8.33ms，<strong>平均旋转延迟 ≈ 半圈 = 4.17ms</strong>。</p></blockquote>
+<p><strong>调度算法：</strong></p>
+<table>
+<thead>
+<tr>
+<th>算法</th>
+<th>思想</th>
+<th>特点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FCFS</td>
+<td>按请求顺序</td>
+<td>公平但效率低</td>
+</tr>
+<tr>
+<td>SSTF</td>
+<td>每次服务最近磁道</td>
+<td>可能使边缘磁道饥饿</td>
+</tr>
+<tr>
+<td>SCAN（电梯）</td>
+<td>来回扫描</td>
+<td>较均匀</td>
+</tr>
+<tr>
+<td>C-SCAN</td>
+<td>单向扫描，到头快速返回</td>
+<td>等待时间更均匀</td>
+</tr>
+</tbody>
+</table>
+<p>例题：磁道范围 0–199，磁头在 50，请求队列 45, 120, 10, 90, 160, 35。</p>
+<ul>
+<li>FCFS 总移动 <strong>465</strong> 道</li>
+<li>SSTF 总移动 <strong>190</strong> 道</li>
+<li>SCAN（向大扫到端点再回）<strong>338</strong> 道</li>
+<li>LOOK（向大扫到最大请求就回）<strong>260</strong> 道</li>
+</ul>
+<p>要点：总道数只算移动距离；看清题目是"扫到端点"还是"扫到最后一个请求"。</p>
+<h3>3.4 文件共享：硬链接 vs 软链接</h3>
 <table>
 <thead>
 <tr>
@@ -157,232 +358,273 @@ flowchart LR
 <tr>
 <td>本质</td>
 <td>多个目录项指向同一 inode</td>
-<td>一个新文件，内容是路径</td>
+<td>一个新文件，内容是路径名</td>
 </tr>
 <tr>
-<td>文件删除</td>
-<td>计数 -1，=0 才真正删除</td>
+<td>删除</td>
+<td>链接计数 -1，=0 才真正删除</td>
 <td>原文件删除后链接失效（悬空）</td>
 </tr>
 <tr>
-<td>能否跨文件系统</td>
+<td>跨文件系统</td>
 <td>不能</td>
 <td>能</td>
 </tr>
 <tr>
-<td>能否给目录建链</td>
+<td>给目录建链</td>
 <td>不能（防环）</td>
 <td>能</td>
 </tr>
 </tbody>
 </table>
-<hr />
-<h2>四、外存空闲空间管理</h2>
+<h3>3.5 文件保护</h3>
 <table>
 <thead>
 <tr>
-<th>方法</th>
-<th>思想</th>
-<th>代表</th>
+<th>方式</th>
+<th>原理</th>
+<th>特点</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>空闲表</td>
-<td>记录 (起始块号, 空闲块数)</td>
-<td>连续分配场合</td>
+<td>口令</td>
+<td>访问时核对口令</td>
+<td>简单，口令泄露即失效</td>
 </tr>
 <tr>
-<td>空闲链表</td>
-<td>空闲盘块/盘区串成链</td>
-<td>简单但效率低</td>
+<td>加密</td>
+<td>存储加密，读取解密</td>
+<td>保密性强，加解密耗时</td>
 </tr>
 <tr>
-<td><strong>位示图</strong></td>
-<td>每个盘块对应一个 0/1 位</td>
-<td>最常用，考试爱考</td>
+<td>访问控制 ACL</td>
+<td>每个文件一张"用户-权限"表</td>
+<td>细粒度，表长难管理</td>
 </tr>
 </tbody>
 </table>
-<p><strong>位示图计算题套路：</strong></p>
-<blockquote>
-<p>字长 32 位，盘块号、字号从 0 开始：<br />
-盘块 b 对应 字号 = b ÷ 32（取整），位号 = b mod 32<br />
-反过来：盘块号 = 字号 × 32 + 位号</p>
-</blockquote>
-<p>UNIX 采用 <strong>成组链接法</strong>：空闲盘块号分组管理，第一组的信息放在超级块的空闲盘块号栈中。</p>
-<hr />
-<h2>五、操作系统接口</h2>
+<p>访问控制的基本单位是 <strong>rwx</strong>（读/写/执行）。</p>
+<h3>3.6 操作系统接口</h3>
 <pre class="mermaid">
 flowchart TD
-    A[操作系统接口] --> B[命令接口<br>给用户用]
-    A --> C[程序接口<br>给程序员用 = 系统调用]
-    A --> D[图形界面 GUI<br>现代系统的补充]
-    B --> B1[联机命令接口<br>交互式-一敲命令一个响应]
-    B --> B2[脱机命令接口<br>批处理-作业控制语言JCL]
+    A[操作系统接口] --&gt; B[命令接口&lt;br&gt;给用户用]
+    A --&gt; C[程序接口&lt;br&gt;给程序员用 = 系统调用]
+    A --&gt; D[图形界面 GUI&lt;br&gt;现代系统的补充]
+    B --&gt; B1[联机命令接口&lt;br&gt;交互式]
+    B --&gt; B2[脱机命令接口&lt;br&gt;批处理作业控制语言]
 </pre>
-<h3>系统调用（程序接口的唯一入口）</h3>
+<ul>
+<li><strong>命令接口</strong>：用户通过终端命令作业；联机（交互式）与脱机（批处理）两种；</li>
+<li><strong>程序接口 = 系统调用</strong>：程序请求内核服务的唯一入口。</li>
+</ul>
+<h3>3.7 系统调用</h3>
 <p>系统调用的执行过程：</p>
 <pre class="mermaid">
 flowchart LR
-    A[应用程序<br>传系统调用号+参数] -->|陷入 trap 指令| B[从用户态转核心态]
-    B --> C[内核查系统调用入口表<br>转到相应处理子程序]
-    C --> D[执行内核服务]
-    D --> E[返回结果, 恢复用户态]
+    A[应用程序&lt;br&gt;传系统调用号+参数] --&gt;|陷入 trap 指令| B[用户态转核心态]
+    B --&gt; C[内核查系统调用入口表&lt;br&gt;转到处理子程序]
+    C --&gt; D[执行内核服务]
+    D --&gt; E[返回结果, 恢复用户态]
 </pre>
-<p><strong>易错点：</strong><br />
-1. 系统调用运行在<strong>核心态</strong>，普通库函数（如 <code>printf</code> 内部的格式化）运行在<strong>用户态</strong>——<code>printf</code> 是"库函数 + 最终触发 write 系统调用"的组合；<br />
-2. 陷入（trap）≠ 中断：trap 是<strong>主动</strong>的，由程序内部产生；中断是被动的；<br />
-3. 用户态 → 核心态<strong>唯一</strong>的合法途径就是中断/异常（包括系统调用）。</p>
-<h3>一个系统调用的直观例子（Linux C）</h3>
-<pre><code class="language-c">#include &lt;unistd.h&gt;
+<p>五大类别：进程控制（fork/exec/exit）、文件操作（open/read/write/close）、设备管理、信息维护（getpid/时间）、进程通信（pipe/signal）。</p>
+<p><strong>易错点：</strong></p>
+<ol>
+<li>系统调用运行在<strong>核心态</strong>；普通库函数（如 <code>printf</code> 的格式化部分）运行在<strong>用户态</strong>——<code>printf</code> 是"库函数 + 最终触发 write 系统调用"的组合；</li>
+<li>陷入（trap）是<strong>主动</strong>的，中断是<strong>被动</strong>的；</li>
+<li>用户态 → 核心态的唯一合法途径是中断/异常（含系统调用）。</li>
+</ol>
+<p>一个直观例子：</p>
+<pre><code>#include &lt;unistd.h&gt;
 #include &lt;fcntl.h&gt;
 
 int main() {
-    // open/read/write/close 都是系统调用
-    int fd = open(&quot;test.txt&quot;, O_RDONLY);   // ① 打开文件, 得到描述符
+    int fd = open("test.txt", O_RDONLY);   // ① 打开文件, 得到描述符
     char buf[128];
-    int n = read(fd, buf, sizeof(buf));    // ② 从文件读数据(核心态)
+    int n = read(fd, buf, sizeof(buf));    // ② 读数据(核心态)
     write(STDOUT_FILENO, buf, n);          // ③ 写到标准输出
-    close(fd);                             // ④ 关闭文件, 释放打开文件表项
+    close(fd);                             // ④ 关闭, 释放打开文件表项
     return 0;
-}
-</code></pre>
+}</code></pre>
 <hr />
-<h2>六、我的疑问与补充</h2>
-<ul>
-<li>[ ] 为什么树形目录检索要"从根目录逐级"或"从当前目录"？（相对路径 vs 绝对路径）</li>
-<li>[ ] 成组链接法中分配和回收空闲块的具体操作顺序？</li>
-</ul>
+<h2>4. 验证层：在真机上观察</h2>
+<h3>4.1 观察 inode 与硬链接</h3>
+<pre><code># 查看文件的 inode 号、链接数、大小、块数
+stat test.txt
 
-<h2>考点扩充（2026/12 增补）</h2>
-<h3>1. 磁盘访问时间三部分</h3>
-<p>访问时间 = <strong>寻道时间 + 旋转延迟 + 传输时间</strong></p>
-<blockquote><p>7200 RPM 硬盘：转一圈 60000ms ÷ 7200 ≈ 8.33ms，<strong>平均旋转延迟 = 半圈 ≈ 4.17ms</strong></p></blockquote>
-<h3>2. 磁盘调度算法对比 + 例题</h3>
-<blockquote><p>磁道 0–199，磁头当前在 50，等待队列：45, 120, 10, 90, 160, 35</p></blockquote>
+# 创建硬链接，观察两个文件的 inode 号相同、链接数变 2
+ln test.txt hard.txt
+stat test.txt hard.txt | grep -E 'File|Inode|Links'
+
+# 创建软链接，观察它是一个独立文件（类型是 symbolic link）
+ln -s test.txt soft.txt
+ls -l soft.txt</code></pre>
+<h3>4.2 观察打开文件描述符</h3>
+<pre><code># 查看当前 shell 打开的文件描述符（0/1/2 是标准输入/输出/错误）
+ls -l /proc/$$/fd
+
+# 查看某个进程打开了哪些文件
+lsof -p $$</code></pre>
+<p>这正对应 2.3 节：进程通过 fd 索引打开文件表，而不是每次按文件名检索。</p>
+<h3>4.3 观察磁盘空间与索引</h3>
+<pre><code># 查看磁盘块使用情况
+df -h
+
+# 查看文件实际占用的块（filefrag 显示 extent，是 UNIX 混合索引的现代化替代）
+filefrag -v test.txt
+
+# 观察目录项与 inode 的对应关系
+ls -li</code></pre>
+<h3>4.4 跟踪系统调用</h3>
+<pre><code># strace 能看到程序实际发起的每个系统调用（最能验证 3.7 节）
+strace -e trace=openat,read,write,close cat test.txt</code></pre>
+<p>输出里会看到 openat → read → write → close 依次出现，这就是 3.7 节里那段 C 程序在内核里走过的真实路径。</p>
+<hr />
+<h2>4.5 题型精讲与易错辨析</h2>
+<h3>4.5.1 混合索引最大文件长度计算题</h3>
+<p><strong>例题</strong>：UNIX 文件系统采用混合索引分配，索引结点中有 10 个直接地址、1 个一级间接地址、1 个二级间接地址、1 个三级间接地址。设块大小 4KB，每个地址占 4B。求该文件最大长度。</p>
+<p><strong>解题步骤：</strong></p>
+<ol>
+<li>每块可存地址数 = 4KB ÷ 4B = <strong>1K = 1024</strong> 个；</li>
+<li>直接地址：10 块 → 10 × 4KB = <strong>40KB</strong>；</li>
+<li>一级间接：1024 块 → 1024 × 4KB = <strong>4MB</strong>；</li>
+<li>二级间接：1024² 块 → 1024² × 4KB = <strong>4GB</strong>；</li>
+<li>三级间接：1024³ 块 → 1024³ × 4KB = <strong>4TB</strong>；</li>
+<li>最大文件 = 40KB + 4MB + 4GB + 4TB ≈ <strong>4TB</strong>。</li>
+</ol>
+<blockquote><p>关键：每多一级间接，可寻址的块数乘 1024。直接地址解决小文件（快），间接地址解决大文件（容量大）。</p></blockquote>
+<h3>4.5.2 位示图计算题</h3>
+<p><strong>例题</strong>：某文件系统用位示图管理磁盘空闲块，字长 32 位，字号和盘块号均从 0 开始。</p>
+<p>(1) 盘块号 1000 对应的字号和位号是多少？</p>
+<p>(2) 字号 20、位号 5 对应的盘块号是多少？</p>
+<p><strong>解：</strong></p>
+<ol>
+<li>字号 = ⌊1000 / 32⌋ = <strong>31</strong>，位号 = 1000 mod 32 = <strong>8</strong>；</li>
+<li>盘块号 = 20 × 32 + 5 = <strong>645</strong>。</li>
+</ol>
+<blockquote><p>易错：题目若说"字号从 1 开始"，公式要相应调整（字号 = ⌊b/32⌋ + 1）。做题先看清编号起点。</p></blockquote>
+<h3>4.5.3 磁盘调度计算题</h3>
+<p><strong>例题</strong>：磁盘请求队列（按到达顺序）：45, 120, 10, 90, 160, 35。磁头当前在 50 号磁道，磁道范围 0–199。分别用 FCFS、SSTF、SCAN、LOOK 计算磁头总移动道数。</p>
+<p><strong>FCFS（按到达顺序）：</strong></p>
+<p>移动路径：50→45→120→10→90→160→35</p>
+<p>总移动 = |50−45|+|45−120|+|120−10|+|10−90|+|90−160|+|160−35| = 5+75+110+80+70+125 = <strong>465</strong> 道</p>
+<p><strong>SSTF（每次选离磁头最近的请求）：</strong></p>
+<p>移动路径：50→45(5)→35(10)→10(25)→90(80)→120(30)→160(40)</p>
+<p>总移动 = 5+10+25+80+30+40 = <strong>190</strong> 道</p>
+<p><strong>SCAN（电梯算法，向磁道号增大方向扫到端点 199 再回头）：</strong></p>
+<p>移动路径：50→90→120→160→199→35→10（去程服务递增方向的请求，回程服务剩下的）</p>
+<p>总移动 = (199−50) + (199−10) = 149 + 189 = <strong>338</strong> 道</p>
+<p><strong>LOOK（扫到最远请求就回头，不必到端点）：</strong></p>
+<p>移动路径：50→90→120→160→35→10</p>
+<p>总移动 = (160−50) + (160−10) = 110 + 150 = <strong>260</strong> 道</p>
 <table>
 <thead>
 <tr>
 <th>算法</th>
-<th>移动顺序</th>
 <th>总移动道数</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>FCFS</td>
-<td>50→45→120→10→90→160→35</td>
-<td><strong>465</strong></td>
+<td>465</td>
 </tr>
 <tr>
-<td>SSTF 最短寻道优先</td>
-<td>50→45→35→10→90→120→160</td>
-<td><strong>190</strong></td>
+<td>SSTF</td>
+<td>190</td>
 </tr>
 <tr>
-<td>SCAN 电梯（向大扫到端点 199 再回头）</td>
-<td>50→90→120→160→199→35→10</td>
-<td><strong>338</strong></td>
+<td>SCAN</td>
+<td>338</td>
 </tr>
 <tr>
-<td>LOOK（向大扫到最大请求 160 就回头）</td>
-<td>50→90→120→160→35→10</td>
-<td><strong>260</strong></td>
-</tr>
-<tr>
-<td>C-SCAN（到端点 199 后快速回到 0，再向大扫）</td>
-<td>50→90→120→160→199→0→10→35→45</td>
-<td><strong>393</strong></td>
+<td>LOOK</td>
+<td>260</td>
 </tr>
 </tbody>
 </table>
-<p><strong>易错点：</strong></p>
-<ul>
-<li>SSTF 平均性能好，但<strong>边缘磁道可能饥饿</strong>；</li>
-<li>总道数只算移动距离，与"服务了几个请求"无关；</li>
-<li>有的题目规定"扫到最后一个请求就回头"（那其实是 <strong>LOOK</strong>），看清题干约定再算；</li>
-<li>C-SCAN 的回程（199→0）不算服务，但<strong>算移动距离</strong>（除非题目注明"返回不计"）。</li>
-</ul>
-<h3>3. FCB 与索引结点"瘦身"</h3>
-<ul>
-<li>FCB 很大（文件名 + 物理地址 + 各项属性），目录文件因此臃肿，检索目录要反复读盘；</li>
-<li>UNIX 把目录项瘦身为"<strong>文件名 + inode 号</strong>"：检索目录时只需比较文件名，读盘次数大减；</li>
-<li>其余元数据（类型、权限、链接计数、大小、时间戳、物理块指针）全部放进 inode；</li>
-<li>UNIX 混合索引中 <strong>12 个直接地址</strong>让小文件一次寻址就能拿到数据。</li>
-</ul>
-<h3>4. 绝对路径 vs 相对路径（目录检索）</h3>
+<blockquote><p>易错：SCAN 要扫到磁盘端点（199），LOOK 只扫到最远请求（160）。看清题目要的是哪个。</p></blockquote>
+<h3>4.5.4 打开文件与文件描述符题</h3>
+<p><strong>例题</strong>：某进程先后执行 <code>open("a.txt")</code>、<code>open("b.txt")</code>、<code>open("a.txt")</code>，系统返回的文件描述符依次是什么？三个 fd 指向的打开文件表项有什么关系？</p>
+<p><strong>解：</strong></p>
+<ol>
+<li>第一次 open("a.txt")：目录检索 a.txt，把其 FCB/inode 复制到内存打开文件表，创建表项 A，返回 fd = <strong>3</strong>（0/1/2 已被标准输入输出占用）；</li>
+<li>open("b.txt")：新建表项 B，返回 fd = <strong>4</strong>；</li>
+<li>再 open("a.txt")：<strong>再检索一次目录，新建另一个表项 A'</strong>，返回 fd = <strong>5</strong>。</li>
+</ol>
+<p>三个 fd 对应三个独立的打开文件表项，各有自己的读写指针。fd=3 和 fd=5 虽然都指向 a.txt 的 inode，但读写位置互相独立。</p>
+<blockquote><p>要点：每次 open 都新建打开文件表项——这是"打开"和"读"的区别。open 做目录检索 + 建表项，read 才真正读数据块。</p></blockquote>
+<h3>4.5.5 易错概念辨析</h3>
 <table>
 <thead>
 <tr>
-<th></th>
-<th>绝对路径</th>
-<th>相对路径</th>
+<th>容易混淆</th>
+<th>区别</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>起点</td>
-<td>根目录 <code>/</code></td>
-<td>当前目录</td>
+<td>FCB vs inode</td>
+<td>FCB 含文件名，inode 不含；目录项只存"文件名 + inode 号"以减小目录文件</td>
 </tr>
 <tr>
-<td>例</td>
-<td>/usr/local/bin/gcc</td>
-<td>./bin/gcc</td>
+<td>打开文件 vs 读文件</td>
+<td>open 把 FCB/inode 调入内存建表项、返回 fd；read 才按 fd 读数据块</td>
 </tr>
 <tr>
-<td>检索开销</td>
-<td>从根逐级查</td>
-<td>从当前目录逐级查（更快）</td>
+<td>硬链接 vs 软链接</td>
+<td>硬链接共享 inode、计数管理、不能跨文件系统、不能链目录；软链接存路径、可跨系统、可链目录、原文件删后失效</td>
+</tr>
+<tr>
+<td>连续 vs 链接 vs 索引分配</td>
+<td>连续支持随机访问但有碎片；链接无碎片但只能顺序访问；索引支持随机访问但要额外索引块</td>
+</tr>
+<tr>
+<td>位示图 vs 空闲链表</td>
+<td>位示图用 bit 表示每块状态、易实现、可快速找连续块；链表省空间但查找慢</td>
+</tr>
+<tr>
+<td>系统调用 vs 库函数</td>
+<td>系统调用陷入核心态；库函数（如 printf 格式化部分）在用户态，只是最终可能调用 write</td>
+</tr>
+<tr>
+<td>trap vs 中断</td>
+<td>trap 是程序主动陷入（系统调用），中断是设备被动触发</td>
 </tr>
 </tbody>
 </table>
-<p>每个进程的进程控制块中记录"当前目录"，<code>cd</code> 命令的本质就是修改这个字段。</p>
-<h3>5. 成组链接法：分配与回收（UNIX 专用）</h3>
+<hr />
+<h2>5. 自查清单</h2>
+<p>学完本篇，逐条自问：</p>
 <ul>
-<li>超级块维护：空闲盘块号栈（含栈中块数 n）+ 指向下一组的指针；</li>
-<li><strong>分配</strong>：栈顶块号出栈分给申请者；若栈里只剩"下一组指针块"，先把它内容读入超级块，再把这一块本身分配出去；</li>
-<li><strong>回收</strong>：栈未满 → 块号直接入栈；栈满 → 把栈里 100 个块号写入<strong>这个新回收的块</strong>（它成为新的一组首块），超级块栈重置为只存这一块。</li>
+<li><input type="checkbox" disabled> 能说清文件的概念、文件系统的四项功能；</li>
+<li><input type="checkbox" disabled> 能比较顺序文件、索引文件、索引顺序文件；</li>
+<li><input type="checkbox" disabled> 能说出四种目录结构的特点；</li>
+<li><input type="checkbox" disabled> 能区分绝对路径和相对路径；</li>
+<li><input type="checkbox" disabled> 能说清 FCB 的内容，以及为什么要引入 inode；</li>
+<li><input type="checkbox" disabled> 能解释"打开文件是把 FCB/inode 调入内存，不是读文件内容"；</li>
+<li><input type="checkbox" disabled> 能比较五种外存分配方式的优缺点；</li>
+<li><input type="checkbox" disabled> 能计算 UNIX 混合索引的最大文件长度；</li>
+<li><input type="checkbox" disabled> 能用位示图计算盘块对应的字号和位号；</li>
+<li><input type="checkbox" disabled> 能说清成组链接法的分配与回收过程；</li>
+<li><input type="checkbox" disabled> 能计算磁盘访问时间，说出平均旋转延迟的求法；</li>
+<li><input type="checkbox" disabled> 能手算 FCFS / SSTF / SCAN 的总移动道数；</li>
+<li><input type="checkbox" disabled> 能说出硬链接与软链接的四点区别；</li>
+<li><input type="checkbox" disabled> 能说出三种文件保护方式；</li>
+<li><input type="checkbox" disabled> 能画出系统调用的执行流程；</li>
+<li><input type="checkbox" disabled> 能说清系统调用运行在核心态、库函数在用户态；</li>
+<li><input type="checkbox" disabled> 能解释 trap 与中断的区别。</li>
 </ul>
-<h3>6. 文件保护三方式对比</h3>
-<table>
-<thead>
-<tr>
-<th>方式</th>
-<th>原理</th>
-<th>优缺点</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>口令</td>
-<td>文件附口令，访问时核对</td>
-<td>开销小；口令泄露即失效</td>
-</tr>
-<tr>
-<td>加密</td>
-<td>存储时加密，读取时解密</td>
-<td>保密性强；加解密耗时</td>
-</tr>
-<tr>
-<td>访问控制表 ACL</td>
-<td>每个文件一张"用户 - 权限(rwx)"表</td>
-<td>细粒度、灵活；表长难管理</td>
-</tr>
-</tbody>
-</table>
-<h3>7. 系统调用五大类别</h3>
-<p>进程控制（fork / exec / exit）、文件操作（open / read / write / close）、设备管理（申请 / 释放设备）、信息维护（getpid / 时间设置）、进程通信（pipe / signal）。</p>
+<hr />
+<h2>参考资料</h2>
+<ul>
+<li>汤子瀛等，《计算机操作系统》（第四版），第 7、9 章。</li>
+<li>Silberschatz, *Operating System Concepts*, 10th ed., Chapter 11–14。</li>
+<li>Linux 内核文档：<code>Documentation/filesystems/ext4/</code>。</li>
+<li>Linux 源码：<code>fs/namei.c</code>（路径解析）、<code>fs/ext4/</code>（ext4 实现）、<code>fs/jbd2/</code>（日志）。</li>
+</ul>
+<script>
+  if (window.mermaid) { mermaid.initialize({startOnLoad:true, theme:'default'}); }
+</script>
 </body>
 </html>
-<script>
-document.querySelectorAll("pre code.language-mermaid").forEach(function(el){
-  var pre = el.parentNode;
-  var div = document.createElement("pre");
-  div.className = "mermaid";
-  div.textContent = el.textContent;
-  pre.replaceWith(div);
-});
-mermaid.initialize({ startOnLoad: true, theme: "default" });
-</script>

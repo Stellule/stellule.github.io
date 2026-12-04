@@ -12,6 +12,7 @@
   h1 { border-bottom: 3px solid #1a73e8; padding-bottom: 8px; color: #1a3a6b; }
   h2 { border-left: 5px solid #1a73e8; padding-left: 10px; margin-top: 36px; color: #1a3a6b; }
   h3 { color: #2c5aa0; }
+  h4 { color: #2c5aa0; }
   table { border-collapse: collapse; width: 100%; margin: 12px 0; }
   th, td { border: 1px solid #d0d7de; padding: 8px 12px; text-align: left; }
   th { background: #f0f6ff; }
@@ -26,75 +27,140 @@
   .mermaid svg { max-width: 100%; }
   .back { margin-bottom: 20px; }
   .back a { color: #1a73e8; text-decoration: none; }
+  input[type=checkbox] { margin-right: 6px; }
 </style>
 </head>
 <body>
 <div class="back"><a href="index.html">← 返回目录</a></div>
-<h1>目标01 学习笔记：OS Kernel 进程管理</h1>
-<blockquote>
-<p>对应教材：汤子瀛《计算机操作系统》第二章 进程的描述与控制、第三章 处理机调度与死锁<br />
-日期：2026/09 ｜ 数据科学2401 ｜ 杨显坤 202423030104</p>
-</blockquote>
+<h1>目标 O1：深入理解 OS kernel 进程管理的原理与实现</h1>
+<blockquote><p>课程：2026 fall · 数据科学2401 · 操作系统</p></blockquote>
+<blockquote><p>对应目标：O1 —— 深入理解 OS kernel 进程管理的原理或实现</p></blockquote>
+<blockquote><p>教材：汤子瀛《计算机操作系统》第二章（进程的描述与控制）、第三章（处理机调度与死锁）</p></blockquote>
+<blockquote><p>说明：本文以教材理论为主线，用 Linux 的实现作对照，把"进程"这一抽象从概念到内核落地的过程串起来。概念能讲清、代码能对上、结论能验证。</p></blockquote>
 <hr />
-<h2>一、本章思维导图</h2>
+<h2>0. 本篇导航</h2>
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>内容</th>
+<th>回答的问题</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>原理</td>
+<td>进程为什么存在、程序如何并发</td>
+<td>为什么需要进程这个抽象</td>
+</tr>
+<tr>
+<td>结构</td>
+<td>PCB、进程状态、task_struct</td>
+<td>内核用什么描述一个进程</td>
+</tr>
+<tr>
+<td>实现</td>
+<td>进程控制、同步互斥、调度、死锁、通信、线程</td>
+<td>机制具体怎么运转</td>
+</tr>
+<tr>
+<td>验证</td>
+<td>可执行的观察命令与小程序</td>
+<td>结论怎么在真机上看到</td>
+</tr>
+<tr>
+<td>自查</td>
+<td>勾选清单</td>
+<td>我是真懂了还是背下来了</td>
+</tr>
+</tbody>
+</table>
+<h2>0.1 本篇思维导图</h2>
 <pre class="mermaid">
 mindmap
   root((进程管理))
-    进程的描述
-      前趋图与程序执行
-        顺序执行:顺序性 封闭性 可再现性
-        并发执行:间断性 失去封闭性 不可再现性
-      进程的定义与特征
-        结构特征:PCB+程序+数据
-        动态性 并发性 独立性 异步性
-      进程的基本状态
-        就绪 运行 阻塞
-        挂起态-五状态模型
-      PCB 进程控制块
-        标识信息 处理机状态 控制信息
+    进程抽象
+      顺序执行与并发执行
+      进程定义与特征
+      程序与进程的区别
+    PCB进程控制块
+      六类信息
+      三种组织方式
+      对照task_struct
+    进程状态
+      三状态与五状态
+      转换合法性判断
+      Linux状态对照
     进程控制
-      创建 原语 Create
-      终止 原语 Destroy
-      阻塞与唤醒 Block/Wakeup
-      切换与调度
-    进程同步
+      创建与终止
+      阻塞与唤醒
+      原语
+    同步与互斥
       临界资源与临界区
-      信号量机制 P/V 操作
-      经典问题
-        生产者-消费者
-        读者-写者
-        哲学家进餐
-    进程通信
-      共享存储器
-      消息传递-消息队列
-      管道 Pipe
-    线程
-      线程 = 调度和分派的基本单位
-      用户级线程 vs 内核级线程
+      信号量PV操作
+      生产者消费者
+      读者写者
+      哲学家进餐
     处理机调度
-      三个层次:高级/中级/低级
-      FCFS SJF 优先级 时间片轮转 多级反馈队列
+      高级中级低级调度
+      FCFS SJF RR 优先级 多级反馈
+      周转时间与带权周转
     死锁
       四个必要条件
-      预防 避免-银行家算法 检测与解除
+      预防避免检测解除
+      银行家算法
+      资源分配图化简
+    通信与线程
+      共享存储消息传递管道
+      用户级与内核级线程
+    验证与自查
+      ps proc strace观察
+      自查清单
 </pre>
 <hr />
-<h2>二、进程的三状态转换（重点图）</h2>
-<pre class="mermaid">
-stateDiagram-v2
-    [*] --> 就绪 : 创建/接纳
-    就绪 --> 运行 : 被调度(获得CPU)
-    运行 --> 就绪 : 时间片用完/被剥夺
-    运行 --> 阻塞 : 等待I/O、等待资源(P操作)
-    阻塞 --> 就绪 : I/O完成、资源到位(V操作)
-    运行 --> [*] : 完成/终止
-</pre>
-<p><strong>易错点：</strong><br />
-1. 阻塞 → 运行 ❌ 不存在！阻塞必须先回到就绪队列排队；<br />
-2. 就绪 → 阻塞 ❌ 不存在！就绪态缺的只是 CPU，不是等待事件；<br />
-3. 运行 → 阻塞 是<strong>主动行为</strong>（程序自己请求 I/O），阻塞 → 就绪 是<strong>被动行为</strong>（被别人唤醒）。</p>
-<hr />
-<h2>三、进程 vs 程序（常考对比）</h2>
+<h2>1. 原理层：进程为什么存在</h2>
+<h3>1.1 程序的顺序执行</h3>
+<p>一个程序独占 CPU、从头跑到尾，有三个特征：</p>
+<ul>
+<li><strong>顺序性</strong>：指令一条接一条，前一条结束才是后一条的开始；</li>
+<li><strong>封闭性</strong>：程序独占全部资源，执行环境不受外界影响；</li>
+<li><strong>可再现性</strong>：同样的输入，无论何时执行，结果都一样。</li>
+</ul>
+<p>这种模型简单，但 CPU 利用率极低——程序在等 I/O 时，CPU 只能干等。</p>
+<h3>1.2 程序的并发执行</h3>
+<p>为提高利用率，让多个程序同时进入内存、交替运行。并发执行打破了上面三个特征：</p>
+<ul>
+<li><strong>间断性</strong>：程序执行到一半会被暂停，形成"执行—暂停—执行"的节奏；</li>
+<li><strong>失去封闭性</strong>：多个程序共享资源，一个程序的状态会影响另一个；</li>
+<li><strong>不可再现性</strong>：同样的输入，因为交错顺序不同，结果可能不同。</li>
+</ul>
+<blockquote><p>这正是并发编程中所有难题的根源：一旦允许交错，"结果确定"就不再是免费的了。</p></blockquote>
+<h3>1.3 进程的定义</h3>
+<p><strong>进程 = 程序的一次执行 + 执行时所需的全部资源状态。</strong></p>
+<p>它是操作系统进行<strong>资源分配</strong>和<strong>调度</strong>的基本单位。教材把它概括为三部分：</p>
+<table>
+<thead>
+<tr>
+<th>组成</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>程序段</td>
+<td>可执行的指令集合</td>
+</tr>
+<tr>
+<td>数据段</td>
+<td>加工处理的对象</td>
+</tr>
+<tr>
+<td>PCB（进程控制块）</td>
+<td>描述进程状态、资源、调度信息的数据结构</td>
+</tr>
+</tbody>
+</table>
+<h3>1.4 进程与程序</h3>
 <table>
 <thead>
 <tr>
@@ -112,17 +178,17 @@ stateDiagram-v2
 <tr>
 <td>生命周期</td>
 <td>永久保存</td>
-<td>有创建有消亡</td>
+<td>有创建、有消亡</td>
 </tr>
 <tr>
 <td>组成</td>
-<td>代码+数据</td>
+<td>代码 + 数据</td>
 <td>PCB + 程序 + 数据</td>
 </tr>
 <tr>
 <td>对应关系</td>
 <td>一个程序可对应多个进程</td>
-<td>一对一</td>
+<td>一个进程对应一个程序的一次执行</td>
 </tr>
 <tr>
 <td>并发性</td>
@@ -131,50 +197,228 @@ stateDiagram-v2
 </tr>
 </tbody>
 </table>
+<h3>1.5 进程的五个特征</h3>
+<ol>
+<li><strong>动态性</strong>：进程是"活"的，有生命周期；程序是"死"的；</li>
+<li><strong>并发性</strong>：多个进程可同时驻留内存、交替运行；</li>
+<li><strong>独立性</strong>：进程是独立运行、独立分配资源、独立接受调度的基本单位；</li>
+<li><strong>异步性</strong>：各进程按各自速度推进，不可预知；</li>
+<li><strong>结构特征</strong>：由程序段、数据段、PCB 三部分组成。</li>
+</ol>
 <hr />
-<h2>四、信号量与 P/V 操作（核心代码）</h2>
-<p>信号量 <code>S</code>：一个整型变量，只能由 <strong>P(wait)</strong> 和 <strong>V(signal)</strong> 两个原语操作。</p>
-<pre><code class="language-c">// P 操作：申请资源
+<h2>2. 结构层：内核如何描述一个进程</h2>
+<h3>2.1 PCB 的职责</h3>
+<p><strong>PCB（Process Control Block）</strong>是内核管理进程的唯一句柄——"进程存在"的标志就是有 PCB。它记录六类信息：</p>
+<ol>
+<li><strong>进程标识</strong>：PID、父进程 PID、用户/组 ID；</li>
+<li><strong>处理机状态</strong>：通用寄存器、PC、栈指针、状态字（即"上下文"），用于保存/恢复现场；</li>
+<li><strong>进程调度信息</strong>：状态、优先级、调度参数、等待事件；</li>
+<li><strong>内存管理信息</strong>：页表/段表始址、内存界限；</li>
+<li><strong>资源清单</strong>：打开的文件、I/O 设备；</li>
+<li><strong>链接指针</strong>：指向就绪队列、阻塞队列中的下一个 PCB。</li>
+</ol>
+<h3>2.2 PCB 的组织</h3>
+<ul>
+<li><strong>线性表</strong>：所有 PCB 连续存放，查找简单，但移动开销大；</li>
+<li><strong>链接表</strong>：按状态链成队列（就绪队列、各种阻塞队列），最常用；</li>
+<li><strong>索引表</strong>：建索引加快查找。</li>
+</ul>
+<h3>2.3 对照：Linux 的 task_struct</h3>
+<p>Linux 中 PCB 就是 <code>struct task_struct</code>（定义在 <code>include/linux/sched.h</code>），是一个几 KB 的大结构体。教材里的六类信息都能在它里面找到对应字段：</p>
+<pre><code>struct task_struct {
+    volatile long state;          /* 进程状态 */
+    pid_t pid;                    /* 进程标识 */
+    struct thread_struct thread;  /* 处理机状态：寄存器、栈指针 */
+    struct mm_struct *mm;         /* 内存管理：地址空间 */
+    struct files_struct *files;   /* 资源：打开的文件表 */
+    struct list_head tasks;       /* 链接：挂到全局任务链表 */
+    /* ... */
+};</code></pre>
+<blockquote><p>对照的意义：教材讲"PCB 记录六类信息"，Linux 用一组真实字段把它落了地。考试答 PCB 的分类，理解时看 task_struct 的字段，两者对得上。</p></blockquote>
+<h3>2.4 进程状态</h3>
+<p>教材的三状态模型：</p>
+<pre class="mermaid">
+stateDiagram-v2
+    [*] --&gt; 就绪 : 创建/接纳
+    就绪 --&gt; 运行 : 被调度(获得CPU)
+    运行 --&gt; 就绪 : 时间片用完/被剥夺
+    运行 --&gt; 阻塞 : 等待I/O、等待资源(P操作)
+    阻塞 --&gt; 就绪 : I/O完成、资源到位(V操作)
+    运行 --&gt; [*] : 完成/终止
+</pre>
+<p>引入<strong>挂起</strong>后成为五状态/七状态模型——挂起是把进程换出到外存，腾出内存。</p>
+<p><strong>转换的合法性：</strong></p>
+<table>
+<thead>
+<tr>
+<th>转换</th>
+<th>是否合法</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>就绪 → 运行</td>
+<td>✓</td>
+<td>被调度</td>
+</tr>
+<tr>
+<td>运行 → 就绪</td>
+<td>✓</td>
+<td>时间片用完 / 被抢占</td>
+</tr>
+<tr>
+<td>运行 → 阻塞</td>
+<td>✓</td>
+<td>主动等待（请求 I/O、P 操作失败）</td>
+</tr>
+<tr>
+<td>阻塞 → 就绪</td>
+<td>✓</td>
+<td>等待的事件发生</td>
+</tr>
+<tr>
+<td>阻塞 → 运行</td>
+<td>✗</td>
+<td>必须先回就绪队列排队</td>
+</tr>
+<tr>
+<td>就绪 → 阻塞</td>
+<td>✗</td>
+<td>就绪态不占 CPU，无从"发起等待"</td>
+</tr>
+</tbody>
+</table>
+<blockquote><p>关键区分：运行 → 阻塞是<strong>进程主动</strong>行为（自己请求 I/O）；阻塞 → 就绪是<strong>被动</strong>行为（被别人唤醒）。</p></blockquote>
+<h3>2.5 对照：Linux 的进程状态</h3>
+<p>Linux 把教材的"就绪"和"运行"合并成 <code>TASK_RUNNING</code>——是不是正在 CPU 上跑，是调度器的实现细节，不必单独设状态：</p>
+<table>
+<thead>
+<tr>
+<th>状态</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>TASK_RUNNING</code></td>
+<td>可运行：正在执行或在运行队列里等待</td>
+</tr>
+<tr>
+<td><code>TASK_INTERRUPTIBLE</code></td>
+<td>可中断睡眠，能被信号唤醒</td>
+</tr>
+<tr>
+<td><code>TASK_UNINTERRUPTIBLE</code></td>
+<td>不可中断睡眠，等 I/O，<code>ps</code> 里显示为 D 状态，杀不掉</td>
+</tr>
+<tr>
+<td><code>EXIT_ZOMBIE</code></td>
+<td>僵尸：已退出但父进程还没 <code>wait()</code></td>
+</tr>
+<tr>
+<td><code>EXIT_DEAD</code></td>
+<td>已被回收，即将释放</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>3. 实现层：机制如何运转</h2>
+<h3>3.1 进程控制</h3>
+<p>进程控制由<strong>原语</strong>完成——原语是"不可分割的操作"，执行时不能被中断（关中断实现）。</p>
+<ul>
+<li><strong>创建</strong>：申请空白 PCB → 分配资源 → 初始化 PCB → 插入就绪队列；</li>
+<li><strong>终止</strong>：检索 PCB → 终止子进程 → 释放资源 → 回收 PCB；</li>
+<li><strong>阻塞与唤醒</strong>：<code>block()</code> 主动把自己挂入阻塞队列；<code>wakeup()</code> 由别的进程把等待者唤醒→就绪。</li>
+</ul>
+<blockquote><p>阻塞是<strong>自阻塞</strong>（自己调用），唤醒是<strong>他唤醒</strong>（别人调用）——这是一对不对称的操作。</p></blockquote>
+<h3>3.2 进程同步：临界资源与临界区</h3>
+<ul>
+<li><strong>临界资源</strong>：一次只允许一个进程使用的资源（打印机、共享变量）；</li>
+<li><strong>临界区</strong>：访问临界资源的那段代码。</li>
+</ul>
+<p>同步机制遵循四条准则：<strong>空闲让进、忙则等待、有限等待、让权等待</strong>。</p>
+<h3>3.3 信号量与 P/V 操作</h3>
+<p>信号量 <code>S</code> 是一个整型变量，只能通过两个原子操作访问：</p>
+<pre><code>// P 操作（wait）：申请资源
 P(S) {
     S = S - 1;
-    if (S &lt; 0) block();   // 资源不够，进程进入阻塞队列
+    if (S &lt; 0) block();   // 资源不够，进程阻塞，挂入等待队列
 }
 
-// V 操作：释放资源
+// V 操作（signal）：释放资源
 V(S) {
     S = S + 1;
-    if (S &lt;= 0) wakeup(); // 唤醒一个等待进程
-}
-</code></pre>
-<h3>经典问题：生产者-消费者</h3>
-<pre><code class="language-c">semaphore mutex = 1;    // 互斥访问缓冲池
+    if (S &lt;= 0) wakeup(); // 仍有等待者，唤醒一个
+}</code></pre>
+<p>信号量的物理含义：</p>
+<ul>
+<li><code>S &gt; 0</code>：有 <code>S</code> 个资源可用；</li>
+<li><code>S = 0</code>：资源刚好用完，无等待者；</li>
+<li><code>S &lt; 0</code>：有 <code>|S|</code> 个进程在等待队列里。</li>
+</ul>
+<p><strong>信号量的两种用法：</strong></p>
+<ul>
+<li><strong>互斥</strong>：初值 1，PV 成对包住临界区；</li>
+<li><strong>同步</strong>：初值 0 或 n，用来协调先后顺序。</li>
+</ul>
+<h3>3.4 经典问题：生产者—消费者</h3>
+<pre><code>semaphore mutex = 1;    // 互斥访问缓冲池
 semaphore empty = n;    // 空缓冲区数量
 semaphore full  = 0;    // 满缓冲区数量
 
 Producer:                    Consumer:
 while(true) {                while(true) {
-    生产一个产品;                 P(full);
-    P(empty);   // 先申请空缓冲    P(mutex);
-    P(mutex);   // 再加锁         取一个产品;
-    产品放入缓冲池;                V(mutex);
-    V(mutex);                    V(empty);
-    V(full);    // 最后通知消费者   消费产品;
-}                            }
-</code></pre>
-<p><strong>易错点：</strong><br />
-1. <code>P(empty)</code> 必须在 <code>P(mutex)</code> <strong>之前</strong>！顺序反了会死锁（生产者拿着锁等空缓冲，消费者等锁）；<br />
-2. 两个 V 操作顺序可以互换，不影响正确性；<br />
-3. <code>empty</code> 初值为缓冲区大小 n，<code>full</code> 初值为 0，别写反。</p>
-<hr />
-<h2>五、处理机调度</h2>
+    生产一个产品;                 P(full);      // 先申请产品
+    P(empty);   // 申请空缓冲    P(mutex);     // 再加锁
+    P(mutex);   // 加锁         取一个产品;
+    产品放入缓冲池;                V(mutex);     // 解锁
+    V(mutex);                    V(empty);     // 归还空缓冲
+    V(full);    // 通知消费者     消费产品;
+}                            }</code></pre>
+<p>要点：</p>
+<ol>
+<li><code>P(empty)</code> 必须在 <code>P(mutex)</code> <strong>之前</strong>——顺序反了会死锁（生产者拿着锁等空缓冲，消费者等锁）；</li>
+<li>两个 V 操作顺序可以互换；</li>
+<li><code>empty</code> 初值为 n，<code>full</code> 初值为 0，别写反。</li>
+</ol>
+<h3>3.5 经典问题：读者—写者</h3>
+<pre><code>semaphore mutex = 1;   // 保护 readcount
+semaphore w     = 1;   // 读写互斥
+int readcount = 0;
+
+Reader:                       Writer:
+P(mutex);                     P(w);
+if (readcount == 0) P(w);     写文件;
+readcount++;                  V(w);
+V(mutex);
+读文件;
+P(mutex);
+readcount--;
+if (readcount == 0) V(w);
+V(mutex);</code></pre>
+<p>要点：第一个读者负责锁写，最后一个读者负责解锁；这是<strong>读者优先</strong>，写者可能饥饿。</p>
+<h3>3.6 经典问题：哲学家进餐</h3>
+<p>死锁版：5 人同时拿左筷子 → 循环等待。三种修复：</p>
+<ol>
+<li>最多允许 4 人同时拿筷子（加信号量 <code>room = 4</code>）；</li>
+<li>奇数号先拿左、偶数号先拿右——破坏循环等待；</li>
+<li>一次性原子申请两只筷子——破坏请求和保持。</li>
+</ol>
+<h3>3.7 处理机调度</h3>
 <pre class="mermaid">
 flowchart LR
-    A[作业提交<br>外存后备队列] -->|高级调度<br>作业调度| B[内存就绪队列]
-    B -->|低级调度<br>进程调度| C[CPU 运行]
-    C -->|中级调度<br>内存换出换入| D[挂起队列/外存]
-    D -->|换入| B
+    A[作业提交&lt;br&gt;外存后备队列] --&gt;|高级调度&lt;br&gt;作业调度| B[内存就绪队列]
+    B --&gt;|低级调度&lt;br&gt;进程调度| C[CPU 运行]
+    C --&gt;|中级调度&lt;br&gt;换出换入| D[挂起队列/外存]
+    D --&gt;|换入| B
 </pre>
-<h3>常见调度算法对比</h3>
+<ul>
+<li><strong>高级调度（作业调度）</strong>：从后备队列选作业调入内存，频率最低；</li>
+<li><strong>中级调度</strong>：挂起/激活，平衡内存负载；</li>
+<li><strong>低级调度（进程调度）</strong>：从就绪队列选进程上 CPU，频率最高。</li>
+</ul>
+<p><strong>常见调度算法：</strong></p>
 <table>
 <thead>
 <tr>
@@ -182,133 +426,97 @@ flowchart LR
 <th>规则</th>
 <th>优点</th>
 <th>缺点</th>
-<th>是否可抢占</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>FCFS 先来先服务</td>
+<td>FCFS</td>
 <td>按到达顺序</td>
 <td>公平、简单</td>
 <td>对短作业不利</td>
-<td>否</td>
 </tr>
 <tr>
-<td>SJF 短作业优先</td>
+<td>SJF</td>
 <td>运行时间最短优先</td>
 <td>平均等待时间最短</td>
 <td>长作业饥饿</td>
-<td>否</td>
 </tr>
 <tr>
-<td>优先级调度</td>
+<td>优先级</td>
 <td>优先级高先跑</td>
 <td>灵活</td>
 <td>低优先级饥饿</td>
-<td>可配</td>
 </tr>
 <tr>
-<td>RR 时间片轮转</td>
-<td>就绪队列轮流跑一个时间片</td>
-<td>响应快，适合分时系统</td>
-<td>时间片选择影响大</td>
-<td>是</td>
+<td>时间片轮转 RR</td>
+<td>轮流跑一个时间片</td>
+<td>响应快，适合分时</td>
+<td>时间片大小难定</td>
 </tr>
 <tr>
 <td>多级反馈队列</td>
-<td>多个队列+降级</td>
-<td>综合最优</td>
+<td>多队列 + 动态降级</td>
+<td>综合性能最好</td>
 <td>实现复杂</td>
-<td>是</td>
 </tr>
 </tbody>
 </table>
-<p><strong>计算题套路：</strong> 周转时间 = 完成时间 − 到达时间；带权周转时间 = 周转时间 ÷ 运行时间。</p>
-<hr />
-<h2>六、死锁</h2>
-<h3>四个必要条件（缺一不可，要会背）</h3>
+<p><strong>计算题公式：</strong></p>
+<ul>
+<li>周转时间 = 完成时刻 − 到达时刻</li>
+<li>带权周转时间 = 周转时间 ÷ 运行时间</li>
+<li>平均周转时间 = 各作业周转时间之和 ÷ 作业数</li>
+</ul>
+<p>例题：作业 A(0,4)、B(1,3)、C(2,1)、D(3,2)，括号内为(到达, 运行)。</p>
+<p>FCFS 顺序 A→B→C→D，平均周转 5.75；SJF（非抢占）顺序 A→C→D→B，平均周转 5.0。</p>
+<blockquote><p>SJF 只能在<strong>已到达</strong>的作业里挑最短的，这是最容易算错的地方。</p></blockquote>
+<h3>3.8 死锁</h3>
+<p><strong>四个必要条件（缺一不可）：</strong></p>
 <ol>
-<li><strong>互斥</strong>：资源一次只能被一个进程使用</li>
-<li><strong>请求和保持</strong>：占着资源还要申请新资源</li>
-<li><strong>不可剥夺</strong>：资源不能被强行抢走</li>
-<li><strong>循环等待</strong>：形成资源等待环</li>
+<li><strong>互斥</strong>：资源一次只能被一个进程使用；</li>
+<li><strong>请求和保持</strong>：占着资源还要申请新资源；</li>
+<li><strong>不可剥夺</strong>：资源不能被强行抢走；</li>
+<li><strong>循环等待</strong>：形成进程—资源的等待环。</li>
 </ol>
-<h3>处理策略</h3>
-<ul>
-<li><strong>预防</strong>：破坏四个条件之一（如一次性申请全部资源破坏"请求保持"）</li>
-<li><strong>避免</strong>：银行家算法（动态判断系统是否处于安全状态）</li>
-<li><strong>检测与解除</strong>：资源分配图化简，发现死锁后剥夺/撤销进程</li>
-</ul>
-<h3>银行家算法核心思想（伪代码）</h3>
-<pre><code class="language-c">// 每次进程 Request 资源时：
-1. 若 Request &lt;= Need      才继续，否则报错
-2. 若 Request &lt;= Available 才继续，否则等待
-3. 试探性分配：Available -= Request;  Allocation += Request;  Need -= Request;
-4. 执行安全性检测算法：
-   找一个 Need &lt;= Work 的进程，假设它完成后归还资源
-   Work += Allocation[i]，标记完成，重复
-5. 若所有进程都能完成 → 安全，正式分配；否则 → 回滚，让进程等待
-</code></pre>
-<p><strong>易错点：</strong> "不安全状态" ≠ 死锁，只是<strong>可能</strong>发生死锁；安全状态一定无死锁。</p>
-<hr />
-<h2>七、线程</h2>
-<ul>
-<li>线程是<strong>调度和分派的基本单位</strong>，进程是<strong>资源分配的基本单位</strong>（这句话常考填空）。</li>
-<li>用户级线程（ULT）：内核看不见，切换快，但一个线程阻塞整个进程阻塞；</li>
-<li>内核级线程（KLT）：内核调度，能并发到多核，但切换需要陷入内核。</li>
-</ul>
-<hr />
-<h2>八、我的疑问与补充</h2>
-<ul>
-<li>[ ] 多级反馈队列中时间片通常如何递增？（一般是 2 倍递增）</li>
-<li>[ ] 管道通信为什么要求读写进程同步？</li>
-</ul>
-
-<h2>考点扩充（2026/12 增补）</h2>
-<h3>1. 读者–写者问题（读者优先）</h3>
-<pre><code>semaphore mutex = 1;   // 保护 readcount 的互斥锁
-semaphore w     = 1;   // 读写互斥 / 写写互斥
-int readcount = 0;     // 正在读的读者数
-
-Reader:                          Writer:
-while(true) {                    while(true) {
-    P(mutex);                        P(w);
-    if (readcount == 0)              写文件;
-        P(w);   // 第一个读者锁住写   V(w);
-    readcount++;                 }
-    V(mutex);
-    读文件;
-    P(mutex);
-    readcount--;
-    if (readcount == 0)
-        V(w);   // 最后一个读者放行写者
-    V(mutex);
-}</code></pre>
-<p><strong>易错点：</strong></p>
-<ul>
-<li><code>if (readcount == 0) P(w)</code>：只有<strong>第一个</strong>读者负责锁写；<code>if (readcount == 0) V(w)</code>：只有<strong>最后一个</strong>读者负责解锁；</li>
-<li><code>mutex</code> 保护的是 <code>readcount</code> 这个计数器，不是"读者之间互斥"（多个读者本来就可以同时读）；</li>
-<li>该算法是<strong>读者优先</strong>：只要有读者在读，写者就得一直等 → 写者可能饥饿。</li>
-</ul>
-<h3>2. 哲学家进餐（死锁成因 + 三种修复）</h3>
-<p>死锁版：5 人同时拿起左筷子 → 循环等待，全部饿死。</p>
-<pre><code>semaphore chopstick[5] = {1,1,1,1,1};
-
-Philosopher_i:
-while(true) {
-    P(chopstick[i]);           // 先拿左
-    P(chopstick[(i+1) % 5]);   // 再拿右
-    进餐;
-    V(chopstick[i]);
-    V(chopstick[(i+1) % 5]);
-}</code></pre>
-<p><strong>三种修复（各破坏一个必要条件）：</strong></p>
-<ol>
-<li>最多允许 4 人同时去拿筷子（加信号量 room = 4）；</li>
-<li>奇数号先拿左、偶数号先拿右——破坏"循环等待"；</li>
-<li>一次性原子申请左右两只筷子——破坏"请求和保持"。</li>
-</ol>
-<h3>3. 三种进程通信方式对比</h3>
+<p><strong>处理策略：</strong></p>
+<table>
+<thead>
+<tr>
+<th>策略</th>
+<th>做法</th>
+<th>代价</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>预防</td>
+<td>破坏任一必要条件</td>
+<td>降低并发度</td>
+</tr>
+<tr>
+<td>避免</td>
+<td>银行家算法，动态检查安全状态</td>
+<td>需预知最大需求</td>
+</tr>
+<tr>
+<td>检测与解除</td>
+<td>资源分配图化简，发现后剥夺/撤销</td>
+<td>检测开销</td>
+</tr>
+</tbody>
+</table>
+<p><strong>银行家算法核心：</strong></p>
+<pre><code>// 进程 Pi 请求 Request：
+1. 若 Request &lt;= Need[i]      才继续，否则报错
+2. 若 Request &lt;= Available    才继续，否则等待
+3. 试探分配：Available -= Request; Allocation[i] += Request; Need[i] -= Request;
+4. 执行安全性检测：
+   Work = Available，找 Need &lt;= Work 的进程，假设它完成并归还资源，
+   Work += Allocation[i]，重复
+5. 所有进程都能完成 → 安全，正式分配；否则 → 回滚，让进程等待</code></pre>
+<blockquote><p>"不安全状态" ≠ 死锁，只是<strong>可能</strong>发生死锁；安全状态一定无死锁。</p></blockquote>
+<p><strong>资源分配图化简</strong>：找一个请求能被空闲资源满足的进程，消去它的所有边（假设它跑完归还资源），重复。能完全化简 → 无死锁。</p>
+<h3>3.9 进程通信</h3>
 <table>
 <thead>
 <tr>
@@ -321,27 +529,85 @@ while(true) {
 <tbody>
 <tr>
 <td>共享存储</td>
-<td>两进程映射同一块内存区域</td>
+<td>两进程映射同一块内存</td>
 <td>速度最快</td>
-<td>需要自己配同步机制（信号量）</td>
+<td>需自己配同步机制</td>
 </tr>
 <tr>
 <td>消息传递</td>
-<td>send / receive 经内核消息队列</td>
-<td>安全、可跨机（分布式）</td>
-<td>数据拷贝开销大</td>
+<td>send/receive 经内核消息队列</td>
+<td>安全、可跨机</td>
+<td>拷贝开销大</td>
 </tr>
 <tr>
 <td>管道 Pipe</td>
 <td>内核缓冲区，FIFO 字节流</td>
 <td>简单，shell 常用</td>
-<td>半双工；匿名管道限有亲缘关系进程</td>
+<td>半双工；匿名管道限亲缘进程</td>
 </tr>
 </tbody>
 </table>
-<h3>4. 调度算法计算例题</h3>
-<blockquote><p>作业（到达时间, 运行时间）：A(0, 4)、B(1, 3)、C(2, 1)、D(3, 2)</p></blockquote>
-<p><strong>FCFS（先来先服务）：</strong> 执行序 A(0→4) B(4→7) C(7→8) D(8→10)</p>
+<h3>3.10 线程</h3>
+<ul>
+<li><strong>进程是资源分配的基本单位，线程是调度和分派的基本单位</strong>；</li>
+<li>同一进程的线程共享地址空间、文件表，各有独立的栈、寄存器、TCB；</li>
+<li><strong>用户级线程 ULT</strong>：内核看不见，切换快，但一个线程阻塞会阻塞整个进程；</li>
+<li><strong>内核级线程 KLT</strong>：内核调度，能利用多核，但切换要陷入内核。</li>
+</ul>
+<blockquote><p>对照：Linux 内核不区分进程和线程，统一用 <code>task_struct</code> 表示，统称"任务（task）"。线程只是"共享了更多资源的任务"，由 <code>clone()</code> 的标志位控制。</p></blockquote>
+<hr />
+<h2>4. 验证层：在真机上观察</h2>
+<p>教材概念偏抽象，下面几个命令能让你亲眼看到进程的状态和切换。需要 Linux 环境（虚拟机或 WSL 均可）。</p>
+<h3>4.1 观察进程状态字段</h3>
+<pre><code># 查看当前 shell 进程的状态（STAT 列）
+ps -o pid,ppid,stat,comm $$
+
+# 查看某个进程的详细信息，重点关注 State / Threads / VmRSS
+cat /proc/$$/status | grep -E 'State|Threads|VmRSS|voluntary_ctxt_switches'
+
+# 观察上下文切换次数随时间增长
+watch -n 1 'cat /proc/$$/status | grep ctxt_switches'</code></pre>
+<p><code>STAT</code> 列的含义：<code>R</code> 运行/就绪、<code>S</code> 可中断睡眠、<code>D</code> 不可中断睡眠、<code>Z</code> 僵尸、<code>T</code> 停止——正好对应 2.5 节的状态表。</p>
+<h3>4.2 制造一个僵尸进程</h3>
+<pre><code>#include &lt;unistd.h&gt;
+#include &lt;stdio.h&gt;
+
+int main() {
+    pid_t pid = fork();
+    if (pid == 0) {           // 子进程立即退出
+        printf("child %d exit\n", getpid());
+        _exit(0);
+    }
+    sleep(30);                // 父进程不 wait，子进程变僵尸
+    return 0;
+}</code></pre>
+<pre><code>gcc -o zombie zombie.c &amp;&amp; ./zombie &amp;
+ps -eo pid,ppid,stat,comm | grep defunct   # 看到 &lt;defunct&gt; 即僵尸</code></pre>
+<p>现象：子进程状态是 <code>Z</code>，占用一个 PID 但不占 CPU——这就是 2.5 节里的 <code>EXIT_ZOMBIE</code>。父进程退出后，僵尸被 init 收养并回收。</p>
+<h3>4.3 观察 fork 的写时复制</h3>
+<pre><code>#include &lt;unistd.h&gt;
+#include &lt;stdio.h&gt;
+
+int main() {
+    int x = 100;
+    pid_t pid = fork();
+    if (pid == 0) { x = 200; printf("child : x=%d &amp;x=%p\n", x, &amp;x); }
+    else          { wait(NULL); printf("parent: x=%d &amp;x=%p\n", x, &amp;x); }
+    return 0;
+}</code></pre>
+<p>现象：<code>&amp;x</code> 的<strong>虚拟地址相同</strong>，两个进程里的 <code>x</code> <strong>值不同</strong>——虚拟地址空间隔离 + 写时复制的直接证据。</p>
+<h3>4.4 观察调度与优先级</h3>
+<pre><code># 查看调度相关信息
+chrt -p $$                    # 查看当前进程的调度策略与优先级
+cat /proc/$$/sched | head -20 # 查看调度统计</code></pre>
+<hr />
+<h2>4.5 题型精讲与易错辨析</h2>
+<h3>4.5.1 调度算法计算题</h3>
+<p><strong>例题</strong>：四个作业，括号内为（到达时刻, 运行时间）：</p>
+<p>A(0, 4)、B(1, 3)、C(2, 1)、D(3, 2)。分别用 FCFS、SJF（非抢占）、优先级（非抢占，数值越小优先级越高：A=2, B=1, C=3, D=2）、RR（时间片 q=1）计算平均周转时间和平均带权周转时间。</p>
+<p><strong>公式</strong>：周转时间 = 完成时刻 − 到达时刻；带权周转 = 周转 ÷ 运行。</p>
+<p><strong>FCFS（按到达顺序 A→B→C→D）</strong></p>
+<p>甘特图：<code>| A | A | A | A | B | B | B | C | D | D |</code>（0→10）</p>
 <table>
 <thead>
 <tr>
@@ -349,8 +615,8 @@ while(true) {
 <th>到达</th>
 <th>运行</th>
 <th>完成</th>
-<th>周转时间</th>
-<th>带权周转</th>
+<th>周转</th>
+<th>带权</th>
 </tr>
 </thead>
 <tbody>
@@ -388,29 +654,134 @@ while(true) {
 </tr>
 </tbody>
 </table>
-<p>平均周转时间 = (4+6+6+7)/4 = <strong>5.75</strong>；平均带权周转 = (1+2+6+3.5)/4 = <strong>3.125</strong></p>
-<p><strong>SJF（非抢占）：</strong> t=4 时 B、C、D 均已到达，选运行时间最短的 C(4→5)，再 D(5→7)，最后 B(7→10)</p>
+<p>平均周转 = 5.75，平均带权 = 3.125</p>
+<p><strong>SJF 非抢占（A→C→D→B）</strong></p>
+<p>t=0 只有 A 到达，A 先跑（0→4）；t=4 时 B、C、D 都已到达，选运行最短的 C（1），再 D（2），最后 B（3）。</p>
 <table>
 <thead>
 <tr>
 <th>作业</th>
+<th>到达</th>
+<th>运行</th>
 <th>完成</th>
-<th>周转时间</th>
-<th>带权周转</th>
+<th>周转</th>
+<th>带权</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>A</td>
+<td>0</td>
+<td>4</td>
 <td>4</td>
 <td>4</td>
 <td>1.00</td>
 </tr>
 <tr>
 <td>C</td>
+<td>2</td>
+<td>1</td>
 <td>5</td>
 <td>3</td>
 <td>3.00</td>
+</tr>
+<tr>
+<td>D</td>
+<td>3</td>
+<td>2</td>
+<td>7</td>
+<td>4</td>
+<td>2.00</td>
+</tr>
+<tr>
+<td>B</td>
+<td>1</td>
+<td>3</td>
+<td>10</td>
+<td>9</td>
+<td>3.00</td>
+</tr>
+</tbody>
+</table>
+<p>平均周转 = 5.0，平均带权 = 2.25</p>
+<p><strong>优先级非抢占（A→B→D→C）</strong></p>
+<p>t=0 只有 A（0→4）；t=4 选优先级最高的 B（1）（4→7）；再 D（2）（7→9）；最后 C（3）（9→10）。</p>
+<table>
+<thead>
+<tr>
+<th>作业</th>
+<th>到达</th>
+<th>运行</th>
+<th>完成</th>
+<th>周转</th>
+<th>带权</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A</td>
+<td>0</td>
+<td>4</td>
+<td>4</td>
+<td>4</td>
+<td>1.00</td>
+</tr>
+<tr>
+<td>B</td>
+<td>1</td>
+<td>3</td>
+<td>7</td>
+<td>6</td>
+<td>2.00</td>
+</tr>
+<tr>
+<td>D</td>
+<td>3</td>
+<td>2</td>
+<td>9</td>
+<td>6</td>
+<td>3.00</td>
+</tr>
+<tr>
+<td>C</td>
+<td>2</td>
+<td>1</td>
+<td>10</td>
+<td>8</td>
+<td>8.00</td>
+</tr>
+</tbody>
+</table>
+<p>平均周转 = 6.0，平均带权 = 3.5</p>
+<p><strong>RR 时间片 q=1</strong></p>
+<p>甘特图：<code>|A|B|C|D|A|B|D|A|B|A|</code>（每格 1 个时间单位，0→10）</p>
+<table>
+<thead>
+<tr>
+<th>作业</th>
+<th>完成</th>
+<th>周转</th>
+<th>带权</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A</td>
+<td>10</td>
+<td>10</td>
+<td>2.50</td>
+</tr>
+<tr>
+<td>B</td>
+<td>9</td>
+<td>8</td>
+<td>2.67</td>
+</tr>
+<tr>
+<td>C</td>
+<td>3</td>
+<td>1</td>
+<td>1.00</td>
 </tr>
 <tr>
 <td>D</td>
@@ -418,110 +789,204 @@ while(true) {
 <td>4</td>
 <td>2.00</td>
 </tr>
-<tr>
-<td>B</td>
-<td>10</td>
-<td>9</td>
-<td>3.00</td>
-</tr>
 </tbody>
 </table>
-<p>平均周转 = <strong>5.0</strong>，平均带权周转 = <strong>2.25</strong>，SJF 更优。</p>
-<p><strong>易错点：</strong> SJF 只能在<strong>已到达</strong>的作业里挑最短的；带权周转记得保留两位小数。</p>
-<h3>5. 死锁四条件 ↔ 预防策略一一对应</h3>
+<p>平均周转 = 5.75，平均带权 ≈ 2.04</p>
+<blockquote><p>四种算法对比：SJF 的平均周转最小；RR 的短作业 C 响应最快；优先级算法让 B 优先但 C 等最久。</p></blockquote>
+<h3>4.5.2 银行家算法完整例题</h3>
+<p><strong>例题</strong>：系统有 5 个进程 P0~P4、三类资源 A(10)、B(5)、C(7)。某时刻状态：</p>
 <table>
 <thead>
 <tr>
-<th>破坏的条件</th>
-<th>措施</th>
-<th>代价</th>
+<th>进程</th>
+<th>Allocation (A,B,C)</th>
+<th>Need (A,B,C)</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>互斥</td>
-<td>独占设备改共享（SPOOLing）</td>
-<td>不是所有资源都能共享</td>
+<td>P0</td>
+<td>(0,1,0)</td>
+<td>(7,4,3)</td>
 </tr>
 <tr>
-<td>请求和保持</td>
-<td>一次性申请全部所需资源</td>
-<td>资源浪费、可能饥饿</td>
+<td>P1</td>
+<td>(2,0,0)</td>
+<td>(1,2,2)</td>
 </tr>
 <tr>
-<td>不可剥夺</td>
-<td>申请不到就释放已占有的资源</td>
-<td>实现复杂、开销大</td>
+<td>P2</td>
+<td>(3,0,2)</td>
+<td>(6,0,1)</td>
 </tr>
 <tr>
-<td>循环等待</td>
-<td>资源顺序分配法（统一编号、递增申请）</td>
-<td>编号难定、限制使用顺序</td>
+<td>P3</td>
+<td>(2,1,1)</td>
+<td>(0,1,1)</td>
+</tr>
+<tr>
+<td>P4</td>
+<td>(0,0,2)</td>
+<td>(4,3,1)</td>
 </tr>
 </tbody>
 </table>
-<p><strong>资源分配图化简（死锁检测）一句话：</strong> 找一个"请求边能被空闲资源满足"的进程，消去它的请求边与分配边（假设它能跑完并释放全部资源），重复此过程；<strong>图能完全化简 → 无死锁，不能完全化简 → 死锁存在</strong>。</p>
-<h3>6. 状态转换判断速答</h3>
+<p>当前 Available = (3,3,2)。问 P1 的请求 Request1=(1,0,2) 能否满足？</p>
+<p><strong>第一步：请求合法性检查</strong></p>
+<ul>
+<li>Request1(1,0,2) ≤ Need1(1,2,2) ✓</li>
+<li>Request1(1,0,2) ≤ Available(3,3,2) ✓</li>
+</ul>
+<p><strong>第二步：试探分配</strong></p>
+<ul>
+<li>Available = (3,3,2) − (1,0,2) = (2,3,0)</li>
+<li>Allocation1 = (2,0,0) + (1,0,2) = (3,0,2)</li>
+<li>Need1 = (1,2,2) − (1,0,2) = (0,2,0)</li>
+</ul>
+<p><strong>第三步：安全性检测</strong>（Work 初值 = Available = (2,3,0)）</p>
 <table>
 <thead>
 <tr>
-<th>转换</th>
-<th>合法?</th>
-<th>理由</th>
+<th>步骤</th>
+<th>选中进程</th>
+<th>Need ≤ Work</th>
+<th>该进程完成后 Work += Allocation</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>就绪 → 运行</td>
-<td>✓</td>
-<td>被调度，获得 CPU</td>
+<td>1</td>
+<td>P1</td>
+<td>(0,2,0) ≤ (2,3,0) ✓</td>
+<td>(2,3,0)+(3,0,2) = (5,3,2)</td>
 </tr>
 <tr>
-<td>运行 → 就绪</td>
-<td>✓</td>
-<td>时间片用完 / 被剥夺</td>
+<td>2</td>
+<td>P3</td>
+<td>(0,1,1) ≤ (5,3,2) ✓</td>
+<td>(5,3,2)+(2,1,1) = (7,4,3)</td>
 </tr>
 <tr>
-<td>运行 → 阻塞</td>
-<td>✓</td>
-<td>主动等待（请求 I/O、P 操作失败）</td>
+<td>3</td>
+<td>P4</td>
+<td>(4,3,1) ≤ (7,4,3) ✓</td>
+<td>(7,4,3)+(0,0,2) = (7,4,5)</td>
 </tr>
 <tr>
-<td>阻塞 → 就绪</td>
-<td>✓</td>
-<td>等待的事件发生（I/O 完成、V 操作）</td>
+<td>4</td>
+<td>P0</td>
+<td>(7,4,3) ≤ (7,4,5) ✓</td>
+<td>(7,4,5)+(0,1,0) = (7,5,5)</td>
 </tr>
 <tr>
-<td>阻塞 → 运行</td>
-<td>✗</td>
-<td>必须先回就绪队列排队</td>
-</tr>
-<tr>
-<td>就绪 → 阻塞</td>
-<td>✗</td>
-<td>就绪态不占 CPU，无从"发起等待"</td>
-</tr>
-<tr>
-<td>运行 → 挂起</td>
-<td>✓</td>
-<td>中级调度，换出到外存</td>
-</tr>
-<tr>
-<td>挂起 → 就绪</td>
-<td>✓</td>
-<td>中级调度，激活换入</td>
+<td>5</td>
+<td>P2</td>
+<td>(6,0,1) ≤ (7,5,5) ✓</td>
+<td>(7,5,5)+(3,0,2) = (10,5,7)</td>
 </tr>
 </tbody>
 </table>
+<p><strong>结论</strong>：找到安全序列 P1→P3→P4→P0→P2，试探分配后系统仍处于安全状态，<strong>可以分配</strong>。</p>
+<blockquote><p>做题套路：先检查请求不超过 Need 和 Available，再"假装分配"，最后用 Work 去扫所有进程——每找到一个 Need ≤ Work 的，就把它的 Allocation 加回 Work，直到全部完成（安全）或找不到（回滚）。</p></blockquote>
+<h3>4.5.3 信号量解题套路</h3>
+<p>信号量题分三步走：</p>
+<ol>
+<li><strong>找共享资源</strong>：每个需要互斥/计数的资源对应一个信号量，定初值；</li>
+<li><strong>定 PV 位置</strong>：申请资源前 P，释放资源后 V；</li>
+<li><strong>查死锁与顺序</strong>：多个 P 的顺序要一致，否则可能死锁。</li>
+</ol>
+<p><strong>例题：售票厅容量限制</strong></p>
+<p>售票厅内有 n 个座位，顾客进厅先找座位坐下等叫号，售票员每次叫一个号服务一名顾客，顾客购票后离厅释放座位。用信号量实现同步。</p>
+<pre><code>semaphore seats    = n;   // 空座位数量
+semaphore waiting  = 0;   // 已坐下等待的顾客数
+semaphore mutex    = 1;   // 叫号/服务的互斥
+
+// 顾客进程
+Customer() {
+    P(seats);            // 申请座位，没座就在厅外等
+    坐下等待;
+    V(waiting);          // 通知售票员：有人在等
+    P(mutex);            // 等待被服务（与售票员配对）
+    购票;
+    起身离厅;
+    V(seats);            // 释放座位
+}
+
+// 售票员进程
+Seller() {
+    while (1) {
+        P(waiting);      // 等有顾客坐下
+        P(mutex);        // 获得服务权
+        叫号并服务;
+        V(mutex);        // 服务完成，顾客可继续
+    }
+}</code></pre>
+<p>要点：<code>seats</code> 控制容量，<code>waiting</code> 实现顾客与售票员的同步——顾客 V(waiting) 在前，售票员 P(waiting) 在后，形成"先有顾客再有服务"的先后约束。</p>
+<h3>4.5.4 易错概念辨析</h3>
+<table>
+<thead>
+<tr>
+<th>容易混淆</th>
+<th>区别</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>进程 vs 线程</td>
+<td>进程是资源分配单位，线程是调度单位；同进程线程共享地址空间</td>
+</tr>
+<tr>
+<td>互斥 vs 同步</td>
+<td>互斥是"不能同时"（竞争同一资源），同步是"按顺序"（有先后约束）</td>
+</tr>
+<tr>
+<td>阻塞 vs 挂起</td>
+<td>阻塞是等事件、在内存；挂起是被换出到外存</td>
+</tr>
+<tr>
+<td>死锁 vs 饥饿</td>
+<td>死锁是互相等待、都推不动；饥饿是长期得不到资源、但别人在推进</td>
+</tr>
+<tr>
+<td>P 操作 vs V 操作</td>
+<td>P 可能使进程阻塞（S&lt;0 时），V 永不阻塞，只可能唤醒别人</td>
+</tr>
+<tr>
+<td>高级调度 vs 低级调度</td>
+<td>高级调的是作业（外存→内存），频率低；低级调的是进程（就绪→运行），频率高</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>5. 自查清单</h2>
+<p>学完本篇，逐条自问，能讲出来才算真懂：</p>
+<ul>
+<li><input type="checkbox" disabled> 能说清"程序顺序执行的三个特征"和"并发执行打破的三个特征"；</li>
+<li><input type="checkbox" disabled> 能说清进程的三部分组成，以及进程与程序的区别；</li>
+<li><input type="checkbox" disabled> 能列出 PCB 记录的六类信息；</li>
+<li><input type="checkbox" disabled> 能画出三状态转换图，并判断哪些转换非法（阻塞→运行、就绪→阻塞）；</li>
+<li><input type="checkbox" disabled> 能说清 P/V 操作的物理含义（S &gt; 0 / = 0 / &lt; 0 各代表什么）；</li>
+<li><input type="checkbox" disabled> 能默写出生产者—消费者问题，并解释为什么 P(empty) 要在 P(mutex) 前；</li>
+<li><input type="checkbox" disabled> 能说清读者—写者问题里"第一个读者锁、最后一个读者解锁"的原因；</li>
+<li><input type="checkbox" disabled> 能列出调度算法，说出 SJF 的"已到达"限制；</li>
+<li><input type="checkbox" disabled> 能计算周转时间和带权周转时间；</li>
+<li><input type="checkbox" disabled> 能背出死锁四个必要条件，说清三种处理策略；</li>
+<li><input type="checkbox" disabled> 能说清银行家算法里"安全状态 ≠ 死锁"的区别；</li>
+<li><input type="checkbox" disabled> 能说清进程是资源分配单位、线程是调度单位；</li>
+<li><input type="checkbox" disabled> 能区分用户级线程和内核级线程的优缺点；</li>
+<li><input type="checkbox" disabled> 能解释僵尸进程的成因与回收路径。</li>
+</ul>
+<hr />
+<h2>参考资料</h2>
+<ul>
+<li>汤子瀛等，《计算机操作系统》（第四版），第 2、3 章。</li>
+<li>Silberschatz, *Operating System Concepts*, 10th ed., Chapter 3–7。</li>
+<li>Robert Love, *Linux Kernel Development*, 3rd ed., Chapter 3。</li>
+<li>Linux 源码：<code>include/linux/sched.h</code>（task_struct）、<code>kernel/fork.c</code>（进程创建）。</li>
+<li>Linux 内核文档：<code>Documentation/scheduler/</code>。</li>
+</ul>
+<script>
+  if (window.mermaid) { mermaid.initialize({startOnLoad:true, theme:'default'}); }
+</script>
 </body>
 </html>
-<script>
-document.querySelectorAll("pre code.language-mermaid").forEach(function(el){
-  var pre = el.parentNode;
-  var div = document.createElement("pre");
-  div.className = "mermaid";
-  div.textContent = el.textContent;
-  pre.replaceWith(div);
-});
-mermaid.initialize({ startOnLoad: true, theme: "default" });
-</script>

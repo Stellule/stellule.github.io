@@ -3,34 +3,142 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>操作系统课程学习笔记 - 数据科学2401</title>
+<title>index</title>
+<script src="mermaid.min.js"></script>
 <style>
-  body {{ font-family: "Microsoft YaHei", "Segoe UI", sans-serif; max-width: 860px;
-         margin: 0 auto; padding: 40px 32px; line-height: 1.8; color: #24292f;
-         background: #ffffff; }}
-  h1 {{ border-bottom: 3px solid #1a73e8; padding-bottom: 10px; color: #1a3a6b; }}
-  table {{ border-collapse: collapse; width: 100%; margin: 20px 0; }}
-  th, td {{ border: 1px solid #d0d7de; padding: 10px 14px; text-align: left; }}
-  th {{ background: #f0f6ff; }}
-  tr:nth-child(even) {{ background: #fafbfc; }}
-  a {{ color: #1a73e8; text-decoration: none; font-weight: 600; }}
-  a:hover {{ text-decoration: underline; }}
-  .meta {{ color: #57606a; }}
+  body { font-family: "Microsoft YaHei", "Segoe UI", sans-serif; max-width: 960px;
+         margin: 0 auto; padding: 24px 32px; line-height: 1.75; color: #24292f;
+         background: #ffffff; }
+  h1 { border-bottom: 3px solid #1a73e8; padding-bottom: 8px; color: #1a3a6b; }
+  h2 { border-left: 5px solid #1a73e8; padding-left: 10px; margin-top: 36px; color: #1a3a6b; }
+  h3 { color: #2c5aa0; }
+  h4 { color: #2c5aa0; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 12px; text-align: left; }
+  th { background: #f0f6ff; }
+  tr:nth-child(even) { background: #fafbfc; }
+  code { background: #f0f1f3; border-radius: 4px; padding: 2px 6px;
+          font-family: Consolas, monospace; font-size: 0.92em; }
+  pre { background: #f6f8fa; border-radius: 8px; padding: 14px 16px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  blockquote { border-left: 4px solid #1a73e8; background: #f0f6ff;
+                margin: 12px 0; padding: 8px 16px; color: #333; }
+  pre.mermaid { background: #ffffff; border: 1px solid #e1e4e8; text-align: center; }
+  .mermaid svg { max-width: 100%; }
+  .back { margin-bottom: 20px; }
+  .back a { color: #1a73e8; text-decoration: none; }
+  input[type=checkbox] { margin-right: 6px; }
 </style>
 </head>
 <body>
-<h1>操作系统课程学习笔记（数据科学2401）</h1>
-<p class="meta">教材：汤子瀛等《计算机操作系统》（第四版）<br>
-作者：杨显坤 202423030104</p>
+
+<h1>2026 fall · 数据科学2401 · 操作系统课程 · 学习笔记汇总</h1>
+<ul>
+<li><strong>姓名</strong>：杨显坤</li>
+<li><strong>学号</strong>：202423030104</li>
+<li><strong>班级</strong>：数据科学 2401</li>
+<li><strong>学期</strong>：2026 秋季学期</li>
+<li><strong>课程</strong>：操作系统（汤子瀛《计算机操作系统》第四版）</li>
+</ul>
+<hr />
+<h2>一、学习笔记汇总表</h2>
 <table>
-<tr><th>目标</th><th>主题</th><th>时间</th><th>笔记链接</th></tr>
-<tr><td>目标01</td><td>深入理解 OS kernel 进程管理的技能或实现</td><td>2026/09</td>
-<td><a href="01-目标01-进程管理笔记.html">进程管理笔记</a></td></tr>
-<tr><td>目标02</td><td>深入理解 OS kernel 内存与磁盘存储管理的技能或实现</td><td>2026/10</td>
-<td><a href="02-目标02-内存与存储管理笔记.html">内存与存储管理笔记</a></td></tr>
-<tr><td>目标03</td><td>深入理解 OS kernel 文件系统管理的技能或实现</td><td>2026/11</td>
-<td><a href="03-目标03-文件管理与OS接口笔记.html">文件管理与OS接口笔记</a></td></tr>
+<thead>
+<tr>
+<th>序号</th>
+<th>目标</th>
+<th>目标描述</th>
+<th>笔记文件</th>
+<th>主要内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>O1</strong></td>
+<td>深入理解 OS kernel 进程管理的原理或实现</td>
+<td><a href="./01-目标01-进程管理笔记.html">O1-进程管理</a></td>
+<td>程序并发与进程抽象、PCB 与 task_struct、状态转换、P/V 操作与三大经典问题、处理机调度、死锁与银行家算法、进程通信、线程</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>O2</strong></td>
+<td>深入理解 OS kernel 存储器与虚拟存储管理的原理或实现</td>
+<td><a href="./02-目标02-内存与存储管理笔记.html">O2-内存与存储管理</a></td>
+<td>连续分配与碎片、分页地址变换、快表 TLB、多级页表、请求调页、页面置换与 Belady 异常、抖动与工作集、分段对比、I/O 层次与缓冲</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>O3</strong></td>
+<td>深入理解 OS kernel 文件系统管理的原理或实现</td>
+<td><a href="./03-目标03-文件管理与OS接口笔记.html">O3-文件管理与OS接口</a></td>
+<td>FCB 与 inode、目录结构、外存分配（FAT/索引/混合索引）、空闲空间管理、磁盘调度、软硬链接、文件保护、系统调用</td>
+</tr>
+</tbody>
 </table>
-<p class="meta">思维导图与流程图由 Mermaid 渲染。</p>
+<hr />
+<h2>二、笔记的组织方式</h2>
+<p>每篇笔记都按"<strong>原理 → 结构 → 实现 → 验证 → 自查</strong>"五段式展开，尽量做到"概念能讲清、代码能对上、结论能验证"：</p>
+<ol>
+<li><strong>原理层</strong>：先回答"为什么需要这个机制"，把问题摆出来，再看解法。比如 O2 先说明顺序/连续分配的困境，再引出分页与虚拟存储。</li>
+<li><strong>结构层</strong>：给出数据结构的真实字段。教材讲 PCB，就对照 Linux 的 <code>task_struct</code>；教材讲页表项，就对照 x86-64 的 PTE 位。让概念有着落。</li>
+<li><strong>实现层</strong>：给出关键机制的操作流程和计算套路——P/V 的类比代码、地址变换流程图、调度与置换算法的手算例题。</li>
+<li><strong>验证层</strong>：每篇都附可执行的观察命令或小程序（<code>/proc</code>、<code>ps</code>、<code>strace</code>、<code>stat</code>、<code>lsof</code>），把抽象结论搬到真机上看一遍。</li>
+<li><strong>自查层</strong>：用勾选清单检查自己是否真的理解，而不是背下来了。</li>
+</ol>
+<hr />
+<h2>三、三篇笔记之间的关联</h2>
+<p>这三块内容并不是并列的三块知识，它们在实现上互相咬合，这也是把三者放在一起写的原因：</p>
+<ul>
+<li><strong>O1 ↔ O2</strong>：进程切换要换页表（<code>switch_mm</code>），进程的"地址空间"由内存管理提供；写时复制（COW）横跨进程创建与缺页处理两侧。</li>
+<li><strong>O2 ↔ O3</strong>：页缓存同时属于"文件系统"和"虚拟内存"；<code>mmap</code> 让两个子系统共用同一批物理页；文件页的回收策略与磁盘上的 backing store 直接相关。</li>
+<li><strong>O1 ↔ O3</strong>：<code>open()</code> 产生的文件描述符挂在进程上，是任务级资源；<code>fork()</code> 时子进程继承文件表，直接影响父子进程对同一文件的读写位置。</li>
+</ul>
+<hr />
+<h2>四、参考的主要资料</h2>
+<table>
+<thead>
+<tr>
+<th>类别</th>
+<th>资料</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>教材</td>
+<td>汤子瀛等，《计算机操作系统》（第四版）</td>
+</tr>
+<tr>
+<td>教材</td>
+<td>Silberschatz, *Operating System Concepts*, 10th ed.</td>
+</tr>
+<tr>
+<td>内核</td>
+<td>Robert Love, *Linux Kernel Development*, 3rd ed.</td>
+</tr>
+<tr>
+<td>手册</td>
+<td>Intel SDM Vol. 3A（Paging / Protection）</td>
+</tr>
+<tr>
+<td>文档</td>
+<td>Linux <code>Documentation/scheduler/</code>、<code>Documentation/mm/</code>、<code>Documentation/filesystems/</code></td>
+</tr>
+<tr>
+<td>源码</td>
+<td><code>include/linux/sched.h</code>、<code>kernel/fork.c</code>、<code>mm/memory.c</code>、<code>fs/namei.c</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>五、说明</h2>
+<ul>
+<li>本目录下三篇为纯文字版笔记，思维导图与流程图由 Mermaid 渲染，可直接在 GitHub 上阅读。</li>
+<li>验证层的命令在 Linux（内核 5.x/6.x + ext4）环境下使用；<code>strace</code>、<code>debugfs</code>、<code>slabtop</code> 需要相应权限。</li>
+<li>本站基于 GitHub Pages 构建，打开 <code>index.html</code> 即可进入各篇笔记。</li>
+</ul>
+<script>
+  if (window.mermaid) { mermaid.initialize({startOnLoad:true, theme:'default'}); }
+</script>
 </body>
 </html>
